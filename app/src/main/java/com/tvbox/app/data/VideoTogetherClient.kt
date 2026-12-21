@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -298,8 +299,8 @@ data class VideoTogetherRoom(
     val paused: Boolean = true,
     val url: String = "",
     val duration: Double = 0.0,
-    val public: Boolean = false,
-    val protected: Boolean = false,
+    @SerialName("public") val isPublic: Boolean = false,
+    @SerialName("protected") val isProtected: Boolean = false,
     val videoTitle: String = "",
     val backgroundUrl: String = "",
     val m3u8Url: String = "",
