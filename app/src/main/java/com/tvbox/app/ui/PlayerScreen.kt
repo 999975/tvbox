@@ -157,6 +157,7 @@ fun PlayerScreen(
     var togetherRoomJoined by remember { mutableStateOf(false) }
     var togetherStatus by remember { mutableStateOf("创建房间或输入房间名称加入") }
     var togetherServerOffsetSeconds by remember { mutableStateOf(0.0) }
+    var togetherLatestRoom by remember { mutableStateOf<VideoTogetherRoom?>(null) }
     DisposableEffect(togetherClient) {
         onDispose { togetherClient.leaveRoom() }
     }
@@ -173,6 +174,9 @@ fun PlayerScreen(
                 }
                 is VideoTogetherEvent.RoomUpdated -> {
                     val room = event.room
+                    if (event.method == "/room/join" || event.method == "/room/update") {
+                        togetherLatestRoom = room
+                    }
                     if (room.timestamp > 0.0) {
                         togetherServerOffsetSeconds = room.timestamp - System.currentTimeMillis() / 1000.0
                     }
@@ -223,6 +227,31 @@ fun PlayerScreen(
                 is VideoTogetherEvent.OtherMessage -> Unit
             }
         }
+    }
+    // Keep the newest room snapshot and apply it again when the local player becomes READY.
+    // This closes the race where the join snapshot arrives before ExoPlayer finishes preparing.
+    LaunchedEffect(togetherLatestRoom, togetherHost, player.playbackState, togetherServerOffsetSeconds) {
+        val room = togetherLatestRoom ?: return@LaunchedEffect
+        if (togetherHost || !togetherRoomJoined || player.playbackState != Player.STATE_READY) return@LaunchedEffect
+        val serverNow = System.currentTimeMillis() / 1000.0 + togetherServerOffsetSeconds
+        val remoteSeconds = (
+            if (room.paused) room.currentTime
+            else room.currentTime +
+                (serverNow - room.lastUpdateClientTime).coerceAtLeast(0.0) * room.playbackRate
+            ).coerceAtLeast(0.0)
+        val boundedSeconds = if (player.duration > 0L) {
+            remoteSeconds.coerceAtMost(player.duration / 1000.0)
+        } else remoteSeconds
+        val targetMs = (boundedSeconds * 1000.0).toLong()
+        if (player.isCurrentMediaItemSeekable && abs(player.currentPosition - targetMs) > 1_800L) {
+            player.seekTo(targetMs)
+        }
+        if (room.playbackRate > 0.0 &&
+            abs(actions.state.value.playerSpeed - room.playbackRate.toFloat()) > 0.01f
+        ) actions.updatePlaybackSpeed(room.playbackRate.toFloat())
+        if (room.paused && player.playWhenReady) session.pause(player)
+        else if (!room.paused && !player.playWhenReady) session.play(player)
+        togetherStatus = "已同步房主：${room.videoTitle.ifBlank { room.name }}"
     }
     LaunchedEffect(togetherConnection, togetherHost, player, episode.url, movie.name) {
         if (togetherConnection != VideoTogetherConnection.CONNECTED || !togetherHost) return@LaunchedEffect
