@@ -67,6 +67,7 @@ import com.tvbox.app.data.MidrollMediaSourceFactory
 import com.tvbox.app.data.VideoTogetherClient
 import com.tvbox.app.data.VideoTogetherConnection
 import com.tvbox.app.data.VideoTogetherEvent
+import com.tvbox.app.data.VideoTogetherRoom
 import com.tvbox.app.domain.PlaybackAgentDecision
 import com.tvbox.app.domain.DeviceMode
 import com.tvbox.app.domain.PlaybackAttemptTracker
