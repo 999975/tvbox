@@ -31,7 +31,7 @@ jobs:
         run: sdkmanager "ndk;28.2.13676358" "cmake;3.22.1"
 
       - name: Run unit tests and build debug APK
-        run: ./gradlew testDebugUnitTest assembleDebug --no-daemon --console=plain
+        run: bash ./gradlew testDebugUnitTest assembleDebug --no-daemon --console=plain
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
