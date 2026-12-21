@@ -44,4 +44,30 @@ class VideoTogetherProtocolTest {
         assertTrue(room.isProtected)
         assertEquals(2, room.memberCount)
     }
+    @Test
+    fun hlsRegistryResolvesOfficialPlaylistIndexes() {
+        val playlistUrl = "https://media.example/path/index.m3u8?token=abc"
+        val content = """
+            #EXTM3U
+            #EXT-X-VERSION:3
+            #EXTINF:6.0,
+            segment-001.ts?sig=one
+            #EXTINF:6.0,
+            https://cdn.example/segment-002.ts
+        """.trimIndent()
+
+        VideoTogetherHlsRegistry.capture(playlistUrl, content)
+
+        assertEquals(
+            "https://media.example/path/segment-001.ts?sig=one",
+            VideoTogetherHlsRegistry.mediaUrl(playlistUrl, 0),
+        )
+        assertEquals(
+            "https://cdn.example/segment-002.ts",
+            VideoTogetherHlsRegistry.mediaUrl(playlistUrl, 1),
+        )
+        assertEquals(null, VideoTogetherHlsRegistry.mediaUrl(playlistUrl, 2))
+        assertEquals(content, VideoTogetherHlsRegistry.content(playlistUrl))
+    }
+
 }
