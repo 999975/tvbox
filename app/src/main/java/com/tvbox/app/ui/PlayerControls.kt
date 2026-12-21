@@ -57,6 +57,7 @@ internal fun PlayerControls(
     onInteraction: () -> Unit,
     onScrubbing: (Boolean) -> Unit,
     onVideoTogether: () -> Unit,
+    videoTogetherConnected: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val source = sources[sourceIndex]
@@ -153,7 +154,7 @@ internal fun PlayerControls(
                     )
                     if (!compact) Spacer(Modifier.weight(1f))
                     ControlButton(formatPlaybackSpeed(speed), onCycleSpeed, barFocus)
-                    ControlButton("一起看", onVideoTogether, barFocus)
+                    ControlButton(if (videoTogetherConnected) "一起看·已连接" else "一起看", onVideoTogether, barFocus)
                     if (!sidebarOpen) {
                         ControlButton("设置", {
                             settingsOpened = true
