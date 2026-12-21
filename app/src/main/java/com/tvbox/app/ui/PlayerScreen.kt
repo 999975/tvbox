@@ -147,6 +147,7 @@ fun PlayerScreen(
     var togetherRoomName by remember(movie.id) { mutableStateOf(movie.name.take(40)) }
     var togetherPassword by remember { mutableStateOf("") }
     var togetherHost by remember { mutableStateOf(false) }
+    var togetherRoomJoined by remember { mutableStateOf(false) }
     var togetherStatus by remember { mutableStateOf("创建房间或输入房间名称加入") }
     var togetherServerOffsetSeconds by remember { mutableStateOf(0.0) }
     DisposableEffect(togetherClient) {
@@ -159,6 +160,8 @@ fun PlayerScreen(
                     togetherStatus = "已连接一起看服务器，等待房间状态"
                 }
                 is VideoTogetherEvent.Failure -> {
+                    togetherRoomJoined = false
+                    togetherClient.leaveRoom()
                     togetherStatus = "一起看连接失败：${event.message}"
                 }
                 is VideoTogetherEvent.RoomUpdated -> {
@@ -167,6 +170,7 @@ fun PlayerScreen(
                         togetherServerOffsetSeconds = room.timestamp - System.currentTimeMillis() / 1000.0
                     }
                     if (event.method == "/room/join") {
+                        togetherRoomJoined = true
                         togetherStatus = "已加入房间：${room.name}"
                     }
                     if (!togetherHost && (event.method == "/room/join" || event.method == "/room/update")) {
@@ -226,7 +230,7 @@ fun PlayerScreen(
         }
     }
     LaunchedEffect(togetherConnection, togetherHost, player, episode.url) {
-        if (togetherConnection != VideoTogetherConnection.CONNECTED || togetherHost) return@LaunchedEffect
+        if (togetherConnection != VideoTogetherConnection.CONNECTED || togetherHost || !togetherRoomJoined) return@LaunchedEffect
         while (true) {
             val currentUrl = player.currentMediaItem?.localConfiguration?.uri?.toString() ?: episode.url
             togetherClient.sendMemberState(
@@ -1137,6 +1141,7 @@ fun PlayerScreen(
                                 paused = !player.playWhenReady,
                                 playbackRate = player.playbackParameters.speed.toDouble(),
                             )
+                            togetherRoomJoined = true
                             togetherStatus = "房间已创建：$roomName"
                             togetherDialogVisible = false
                         } catch (error: Exception) {
@@ -1147,6 +1152,7 @@ fun PlayerScreen(
                 },
                 onJoin = {
                     togetherHost = false
+                    togetherRoomJoined = false
                     togetherStatus = "正在加入房间…"
                     togetherClient.joinRoom(togetherRoomName.trim(), togetherPassword)
                     togetherDialogVisible = false
@@ -1154,6 +1160,7 @@ fun PlayerScreen(
                 onLeave = {
                     togetherClient.leaveRoom()
                     togetherHost = false
+                    togetherRoomJoined = false
                     togetherStatus = "已退出一起看房间"
                 },
                 onDismiss = { togetherDialogVisible = false },
