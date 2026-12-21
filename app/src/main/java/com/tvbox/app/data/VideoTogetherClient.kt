@@ -209,7 +209,7 @@ class VideoTogetherClient(
     private fun connectSocket() {
         if (socket != null) return
         val wsUrl = serverBaseUrl.toHttpUrl().newBuilder()
-            .scheme(if (serverBaseUrl.startsWith("https://")) "wss" else "ws")
+            .scheme(if (serverBaseUrl.startsWith("https://")) "https" else "http")
             .addPathSegments("ws")
             .addQueryParameter("language", language)
             .build()
