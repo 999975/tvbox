@@ -254,6 +254,12 @@ class VideoTogetherClient(
     }
 
     private fun handleMessage(raw: String) {
+        // The official server may coalesce multiple JSON messages into one text frame,
+        // separated by newline characters.
+        raw.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.forEach(::handleSingleMessage)
+    }
+
+    private fun handleSingleMessage(raw: String) {
         val root = runCatching { json.parseToJsonElement(raw) as? JsonObject }.getOrNull() ?: return
         val method = root["method"]?.toString()?.trim('"') ?: return
         val error = root["errorMessage"]?.toString()?.trim('"')
