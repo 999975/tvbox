@@ -33,6 +33,7 @@ import com.tvbox.app.data.aiConfigServer
 import com.tvbox.app.data.customAiConfigServer
 import com.tvbox.app.data.userAiRequestConfigOrNull
 import com.tvbox.app.data.videoApiConfigServer
+import com.tvbox.app.data.fetchTvBoxJsonApiLines
 import com.tvbox.app.data.normalizeTvSubscriptionUrl
 import com.tvbox.app.data.tvSourcePhoneForm
 import com.tvbox.app.data.getHomeCategoriesOrNull
@@ -1341,16 +1342,18 @@ class TvBoxViewModel(
         lateinit var server: PhoneFormServer
         server = videoApiConfigServer(
             scope = viewModelScope,
-            onSubmit = { submittedName, submittedUrl ->
+            onSubmit = { submittedName, submittedUrl, configUrl ->
                 withContext(Dispatchers.Main.immediate) {
                     if (activeVideoConfigServer !== server || !server.isSessionActive ||
                         _state.value.screen != TvScreen.Settings
                     ) {
                         PhoneFormSubmission.Inactive("电视已离开此配置会话，请重新扫码。")
                     } else {
-                        applyCustomVideoApiFromPhone(submittedName, submittedUrl)?.let {
-                            PhoneFormSubmission.Invalid(it)
-                        } ?: PhoneFormSubmission.Accepted
+                        when {
+                            configUrl.isNotBlank() -> applyTvBoxJsonFromPhone(configUrl)?.let { PhoneFormSubmission.Invalid(it) } ?: PhoneFormSubmission.Accepted
+                            submittedName.isNotBlank() && submittedUrl.isNotBlank() -> applyCustomVideoApiFromPhone(submittedName, submittedUrl)?.let { PhoneFormSubmission.Invalid(it) } ?: PhoneFormSubmission.Accepted
+                            else -> PhoneFormSubmission.Invalid("请填写 TVBox JSON 配置网址，或同时填写单个接口名称和地址。")
+                        }
                     }
                 }
             },
@@ -1426,6 +1429,38 @@ class TvBoxViewModel(
                 )
             }
         }
+    }
+
+    private suspend fun applyTvBoxJsonFromPhone(configUrl: String): String? {
+        val imported = runCatching { fetchTvBoxJsonApiLines(configUrl) }
+            .getOrElse { error -> return error.message ?: "TVBox JSON 配置导入失败。" }
+        val currentSettings = _state.value.appSettings
+        val merged = (currentSettings.customVideoApiLines.filterNot { old -> imported.any { it.id == old.id || it.baseUrl.equals(old.baseUrl, ignoreCase = true) } } + imported)
+        val settings = currentSettings.copy(homeApiLineId = imported.first().id, customVideoApiLines = merged)
+        saveSettings(settings)
+        repository.updateCustomApiLines(settings.customVideoApiLines.toApiLines())
+        _state.update {
+            it.copy(
+                apiLines = repository.apiLines,
+                selectedApiLineId = imported.first().id,
+                appSettings = settings,
+                selectedParentCategoryId = null,
+                selectedCategoryId = null,
+                homeCatalogFilters = HomeCatalogFilters(),
+                homeCatalogFacets = HomeCatalogFacets(),
+                categories = emptyList(),
+                movies = emptyList(),
+                page = 1,
+                pageCount = 1,
+                total = 0,
+                homeError = null,
+                videoApiConfigServerUrl = null,
+                videoApiConfigServerError = null,
+                videoApiConfigSavedMessage = "已导入 ${imported.size} 个 TVBox JSON 影视站点。",
+            )
+        }
+        refreshHome()
+        return null
     }
 
     private fun applyCustomVideoApiFromPhone(lineName: String, apiUrl: String): String? {
