@@ -34,12 +34,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,6 +64,9 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import com.tvbox.app.data.MidrollMediaSourceFactory
+import com.tvbox.app.data.VideoTogetherClient
+import com.tvbox.app.data.VideoTogetherConnection
+import com.tvbox.app.data.VideoTogetherEvent
 import com.tvbox.app.domain.PlaybackAgentDecision
 import com.tvbox.app.domain.DeviceMode
 import com.tvbox.app.domain.PlaybackAttemptTracker
@@ -135,6 +140,102 @@ fun PlayerScreen(
         }
     }
     val session = rememberPlaybackSession()
+    val togetherClient = remember { VideoTogetherClient() }
+    val togetherScope = rememberCoroutineScope()
+    val togetherConnection by togetherClient.connection.collectAsState()
+    var togetherDialogVisible by remember { mutableStateOf(false) }
+    var togetherRoomName by remember(movie.id) { mutableStateOf(movie.name.take(40)) }
+    var togetherPassword by remember { mutableStateOf("") }
+    var togetherHost by remember { mutableStateOf(false) }
+    var togetherStatus by remember { mutableStateOf("创建房间或输入房间名称加入") }
+    var togetherServerOffsetSeconds by remember { mutableStateOf(0.0) }
+    DisposableEffect(togetherClient) {
+        onDispose { togetherClient.leaveRoom() }
+    }
+    LaunchedEffect(togetherClient) {
+        togetherClient.events.collect { event ->
+            when (event) {
+                VideoTogetherEvent.Connected -> {
+                    togetherStatus = "已连接一起看服务器，等待房间状态"
+                }
+                is VideoTogetherEvent.Failure -> {
+                    togetherStatus = "一起看连接失败：${event.message}"
+                }
+                is VideoTogetherEvent.RoomUpdated -> {
+                    val room = event.room
+                    if (room.timestamp > 0.0) {
+                        togetherServerOffsetSeconds = room.timestamp - System.currentTimeMillis() / 1000.0
+                    }
+                    if (event.method == "/room/join") {
+                        togetherStatus = "已加入房间：${room.name}"
+                    }
+                    if (!togetherHost && (event.method == "/room/join" || event.method == "/room/update")) {
+                        val currentUrl = player.currentMediaItem?.localConfiguration?.uri?.toString() ?: episode.url
+                        val sameSource = room.url == currentUrl ||
+                            (room.m3u8Url.isNotBlank() && room.m3u8Url == currentUrl)
+                        if (!sameSource) {
+                            togetherStatus = "已连接房间，但视频地址不匹配；为避免切错线路，暂不自动切换"
+                            return@collect
+                        }
+                        val serverNow = System.currentTimeMillis() / 1000.0 + togetherServerOffsetSeconds
+                        val remoteSeconds = (
+                            room.currentTime +
+                                (serverNow - room.lastUpdateClientTime).coerceAtLeast(0.0) * room.playbackRate
+                            ).coerceAtLeast(0.0)
+                        val boundedSeconds = if (player.duration > 0L) {
+                            remoteSeconds.coerceAtMost(player.duration / 1000.0)
+                        } else remoteSeconds
+                        val targetMs = (boundedSeconds * 1000.0).toLong()
+                        if (player.isCurrentMediaItemSeekable && abs(player.currentPosition - targetMs) > 1_800L) {
+                            player.seekTo(targetMs)
+                        }
+                        if (room.playbackRate > 0.0 &&
+                            abs(actions.state.value.playerSpeed - room.playbackRate.toFloat()) > 0.01f
+                        ) {
+                            actions.updatePlaybackSpeed(room.playbackRate.toFloat())
+                        }
+                        if (room.paused && player.playWhenReady) {
+                            session.pause(player)
+                        } else if (!room.paused && !player.playWhenReady) {
+                            session.play(player)
+                        }
+                        togetherStatus = "已同步房主：${room.videoTitle.ifBlank { room.name }}"
+                    }
+                }
+                is VideoTogetherEvent.TimestampReply -> Unit
+                is VideoTogetherEvent.OtherMessage -> Unit
+            }
+        }
+    }
+    LaunchedEffect(togetherConnection, togetherHost, player, episode.url, movie.name) {
+        if (togetherConnection != VideoTogetherConnection.CONNECTED || !togetherHost) return@LaunchedEffect
+        while (true) {
+            delay(1_000)
+            if (player.playbackState == Player.STATE_READY) {
+                val currentUrl = player.currentMediaItem?.localConfiguration?.uri?.toString() ?: episode.url
+                togetherClient.sendHostState(
+                    mediaUrl = currentUrl,
+                    title = movie.name,
+                    currentTimeSeconds = player.currentPosition.coerceAtLeast(0L) / 1000.0,
+                    durationSeconds = player.duration.takeIf { it > 0L }?.div(1000.0) ?: 0.0,
+                    paused = !player.playWhenReady,
+                    playbackRate = player.playbackParameters.speed.toDouble(),
+                    m3u8Url = currentUrl.takeIf { it.contains(".m3u8", ignoreCase = true) }.orEmpty(),
+                )
+            }
+        }
+    }
+    LaunchedEffect(togetherConnection, togetherHost, player, episode.url) {
+        if (togetherConnection != VideoTogetherConnection.CONNECTED || togetherHost) return@LaunchedEffect
+        while (true) {
+            val currentUrl = player.currentMediaItem?.localConfiguration?.uri?.toString() ?: episode.url
+            togetherClient.sendMemberState(
+                mediaUrl = currentUrl,
+                isLoading = player.playbackState == Player.STATE_BUFFERING,
+            )
+            delay(5_000)
+        }
+    }
     var loadedState by remember { mutableStateOf(state) }
     val resumeAnchor = remember { PlaybackResumeAnchor() }
     var readyHistoryMediaId by remember { mutableStateOf<String?>(null) }
@@ -967,6 +1068,7 @@ fun PlayerScreen(
                 },
                 onInteraction = { controlsInteraction++ },
                 onScrubbing = { scrubbing = it },
+                onVideoTogether = { togetherDialogVisible = true; controlsInteraction++ },
             )
         } else if (
             state.appSettings.showPlaybackProgressLine && !resumeFailed &&
@@ -1009,6 +1111,52 @@ fun PlayerScreen(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(bottom = 164.dp),
+            )
+        }
+        if (togetherDialogVisible) {
+            VideoTogetherDialog(
+                roomName = togetherRoomName,
+                password = togetherPassword,
+                connected = togetherConnection != VideoTogetherConnection.DISCONNECTED,
+                status = togetherStatus,
+                onRoomNameChange = { togetherRoomName = it },
+                onPasswordChange = { togetherPassword = it },
+                onCreate = {
+                    val roomName = togetherRoomName.trim()
+                    togetherHost = true
+                    togetherStatus = "正在创建房间…"
+                    togetherScope.launch {
+                        try {
+                            togetherClient.createRoom(
+                                name = roomName,
+                                password = togetherPassword,
+                                mediaUrl = player.currentMediaItem?.localConfiguration?.uri?.toString() ?: episode.url,
+                                title = movie.name,
+                                currentTimeSeconds = player.currentPosition.coerceAtLeast(0L) / 1000.0,
+                                durationSeconds = player.duration.takeIf { it > 0L }?.div(1000.0) ?: 0.0,
+                                paused = !player.playWhenReady,
+                                playbackRate = player.playbackParameters.speed.toDouble(),
+                            )
+                            togetherStatus = "房间已创建：$roomName"
+                            togetherDialogVisible = false
+                        } catch (error: Exception) {
+                            togetherHost = false
+                            togetherStatus = "创建失败：${error.message ?: "未知错误"}"
+                        }
+                    }
+                },
+                onJoin = {
+                    togetherHost = false
+                    togetherStatus = "正在加入房间…"
+                    togetherClient.joinRoom(togetherRoomName.trim(), togetherPassword)
+                    togetherDialogVisible = false
+                },
+                onLeave = {
+                    togetherClient.leaveRoom()
+                    togetherHost = false
+                    togetherStatus = "已退出一起看房间"
+                },
+                onDismiss = { togetherDialogVisible = false },
             )
         }
     }
