@@ -1,0 +1,309 @@
+package com.tvbox.app.data
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import java.io.IOException
+import java.util.UUID
+import java.util.concurrent.TimeUnit
+
+/**
+ * Native client for the public VideoTogether room protocol.
+ *
+ * This class only transports room state. It deliberately does not resolve browser page URLs
+ * into media URLs and never proxies HLS segments.
+ */
+class VideoTogetherClient(
+    private val serverBaseUrl: String = DEFAULT_SERVER_BASE_URL,
+    private val language: String = "zh-CN",
+    private val httpClient: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .build(),
+    private val json: Json = Json {
+        ignoreUnknownKeys = true
+        explicitNulls = false
+        encodeDefaults = true
+    },
+) {
+    private val _connection = MutableStateFlow(VideoTogetherConnection.DISCONNECTED)
+    val connection: StateFlow<VideoTogetherConnection> = _connection
+
+    private val _events = MutableSharedFlow<VideoTogetherEvent>(extraBufferCapacity = 32)
+    val events: SharedFlow<VideoTogetherEvent> = _events
+
+    private val tempUserId: String = UUID.randomUUID().toString()
+    private var socket: WebSocket? = null
+    private var activeRoomName: String? = null
+    private var activePassword: String? = null
+    private var hostMode: Boolean = false
+
+    @Volatile
+    private var closedByUser: Boolean = false
+
+    /**
+     * Creates/claims a room using the same HTTP endpoint as the official browser extension,
+     * then opens its WebSocket and publishes the initial host state.
+     */
+    suspend fun createRoom(
+        name: String,
+        password: String,
+        mediaUrl: String,
+        title: String,
+        currentTimeSeconds: Double = 0.0,
+        durationSeconds: Double = 0.0,
+        paused: Boolean = true,
+        playbackRate: Double = 1.0,
+    ): VideoTogetherRoom = withContext(Dispatchers.IO) {
+        require(name.isNotBlank()) { "房间名称不能为空" }
+        require(mediaUrl.isNotBlank()) { "当前视频地址不能为空" }
+        activeRoomName = name
+        activePassword = password
+        hostMode = true
+        closedByUser = false
+
+        val localTimestamp = nowSeconds()
+        val url = serverBaseUrl.toHttpUrl().newBuilder()
+            .addPathSegments("room/update")
+            .addQueryParameter("name", name)
+            .addQueryParameter("password", password)
+            .addQueryParameter("tempUser", tempUserId)
+            .addQueryParameter("language", language)
+            .addQueryParameter("playbackRate", playbackRate.toString())
+            .addQueryParameter("currentTime", currentTimeSeconds.toString())
+            .addQueryParameter("paused", paused.toString())
+            .addQueryParameter("url", mediaUrl)
+            .addQueryParameter("lastUpdateClientTime", localTimestamp.toString())
+            .addQueryParameter("duration", durationSeconds.toString())
+            .addQueryParameter("protected", (password.isNotEmpty()).toString())
+            .addQueryParameter("videoTitle", title)
+            .build()
+
+        val response = httpClient.newCall(Request.Builder().url(url).get().build()).execute()
+        val body = response.body?.string().orEmpty()
+        if (!response.isSuccessful) {
+            throw IOException("创建一起看房间失败：HTTP ${response.code} ${body.take(300)}")
+        }
+        val root = runCatching { json.parseToJsonElement(body) }.getOrElse {
+            throw IOException("一起看服务器返回了无效数据", it)
+        }
+        val roomJson = root as? JsonObject ?: throw IOException("一起看服务器返回格式不正确")
+        roomJson["errorMessage"]?.toString()?.trim('"')?.takeIf { it.isNotBlank() }?.let {
+            throw IOException(it)
+        }
+        val room = runCatching { json.decodeFromString<VideoTogetherRoom>(roomJson.toString()) }
+            .getOrElse { throw IOException("无法解析房间信息", it) }
+
+        connectSocket()
+        sendHostState(
+            mediaUrl = mediaUrl,
+            title = title,
+            currentTimeSeconds = currentTimeSeconds,
+            durationSeconds = durationSeconds,
+            paused = paused,
+            playbackRate = playbackRate,
+        )
+        room
+    }
+
+    /** Connects to an existing room as a member. Join success arrives as a room/join event. */
+    fun joinRoom(name: String, password: String) {
+        require(name.isNotBlank()) { "房间名称不能为空" }
+        activeRoomName = name
+        activePassword = password
+        hostMode = false
+        closedByUser = false
+        connectSocket()
+        send(
+            method = "/room/join",
+            data = buildJsonObject {
+                put("name", name)
+                put("password", password)
+            },
+        )
+    }
+
+    /** Publishes host playback state. Call periodically and on play/pause/seek/speed changes. */
+    fun sendHostState(
+        mediaUrl: String,
+        title: String,
+        currentTimeSeconds: Double,
+        durationSeconds: Double,
+        paused: Boolean,
+        playbackRate: Double,
+        m3u8Url: String = "",
+    ) {
+        val name = activeRoomName ?: return
+        val password = activePassword ?: return
+        if (!hostMode) return
+        val localTimestamp = nowSeconds()
+        send(
+            method = "/room/update",
+            data = buildJsonObject {
+                put("tempUser", tempUserId)
+                put("password", password)
+                put("name", name)
+                put("playbackRate", playbackRate)
+                put("currentTime", currentTimeSeconds)
+                put("paused", paused)
+                put("url", mediaUrl)
+                put("lastUpdateClientTime", localTimestamp)
+                put("duration", durationSeconds)
+                put("protected", password.isNotEmpty())
+                put("videoTitle", title)
+                put("sendLocalTimestamp", localTimestamp)
+                put("m3u8Url", m3u8Url)
+            },
+        )
+    }
+
+    /** Reports member presence using the official protocol's intentionally misspelled field. */
+    fun sendMemberState(mediaUrl: String, isLoading: Boolean = false) {
+        val name = activeRoomName ?: return
+        val password = activePassword ?: return
+        if (hostMode) return
+        val localTimestamp = nowSeconds()
+        send(
+            method = "/room/update_member",
+            data = buildJsonObject {
+                put("roomName", name)
+                put("password", password)
+                put("sendLocalTimestamp", localTimestamp)
+                put("userId", tempUserId)
+                put("isLoadding", isLoading)
+                put("currentUrl", mediaUrl)
+            },
+        )
+    }
+
+    fun leaveRoom() {
+        closedByUser = true
+        socket?.close(1000, "leave room")
+        socket = null
+        activeRoomName = null
+        activePassword = null
+        hostMode = false
+        _connection.value = VideoTogetherConnection.DISCONNECTED
+    }
+
+    private fun connectSocket() {
+        if (socket != null) return
+        val wsUrl = serverBaseUrl.toHttpUrl().newBuilder()
+            .scheme(if (serverBaseUrl.startsWith("https://")) "wss" else "ws")
+            .addPathSegments("ws")
+            .addQueryParameter("language", language)
+            .build()
+        _connection.value = VideoTogetherConnection.CONNECTING
+        val request = Request.Builder().url(wsUrl).build()
+        socket = httpClient.newWebSocket(request, object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) {
+                socket = webSocket
+                _connection.value = VideoTogetherConnection.CONNECTED
+                _events.tryEmit(VideoTogetherEvent.Connected)
+            }
+
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                handleMessage(text)
+            }
+
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                if (!closedByUser) {
+                    _connection.value = VideoTogetherConnection.DISCONNECTED
+                    _events.tryEmit(VideoTogetherEvent.Failure(t.message ?: "一起看连接失败"))
+                }
+                if (socket === webSocket) socket = null
+            }
+
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                if (socket === webSocket) socket = null
+                if (!closedByUser) _connection.value = VideoTogetherConnection.DISCONNECTED
+            }
+        })
+    }
+
+    private fun send(method: String, data: JsonObject) {
+        val message = buildJsonObject {
+            put("method", method)
+            put("data", data)
+        }
+        val sent = socket?.send(message.toString()) ?: false
+        if (!sent) _events.tryEmit(VideoTogetherEvent.Failure("一起看连接尚未就绪"))
+    }
+
+    private fun handleMessage(raw: String) {
+        val root = runCatching { json.parseToJsonElement(raw) as? JsonObject }.getOrNull() ?: return
+        val method = root["method"]?.toString()?.trim('"') ?: return
+        val error = root["errorMessage"]?.toString()?.trim('"')
+        if (!error.isNullOrBlank()) {
+            _events.tryEmit(VideoTogetherEvent.Failure(error))
+            return
+        }
+        val data = root["data"] as? JsonObject ?: return
+        when (method) {
+            "/room/join", "/room/update", "/room/update_member" -> {
+                val room = runCatching {
+                    json.decodeFromString<VideoTogetherRoom>(data.toString())
+                }.getOrNull() ?: return
+                _events.tryEmit(VideoTogetherEvent.RoomUpdated(method, room))
+            }
+            "replay_timestamp" -> _events.tryEmit(VideoTogetherEvent.TimestampReply(data.toString()))
+            else -> _events.tryEmit(VideoTogetherEvent.OtherMessage(method))
+        }
+    }
+
+    private fun nowSeconds(): Double = System.currentTimeMillis() / 1000.0
+
+    companion object {
+        const val DEFAULT_SERVER_BASE_URL = "https://vt.panghair.com:5000"
+    }
+}
+
+enum class VideoTogetherConnection {
+    DISCONNECTED,
+    CONNECTING,
+    CONNECTED,
+}
+
+sealed interface VideoTogetherEvent {
+    data object Connected : VideoTogetherEvent
+    data class RoomUpdated(val method: String, val room: VideoTogetherRoom) : VideoTogetherEvent
+    data class Failure(val message: String) : VideoTogetherEvent
+    data class TimestampReply(val payload: String) : VideoTogetherEvent
+    data class OtherMessage(val method: String) : VideoTogetherEvent
+}
+
+@Serializable
+data class VideoTogetherRoom(
+    val name: String = "",
+    val lastUpdateClientTime: Double = 0.0,
+    val lastUpdateServerTime: Double = 0.0,
+    val playbackRate: Double = 1.0,
+    val currentTime: Double = 0.0,
+    val paused: Boolean = true,
+    val url: String = "",
+    val duration: Double = 0.0,
+    val public: Boolean = false,
+    val protected: Boolean = false,
+    val videoTitle: String = "",
+    val backgroundUrl: String = "",
+    val m3u8Url: String = "",
+    val uuid: String = "",
+    val waitForLoadding: Boolean = false,
+    val memberCount: Int = 0,
+    val timestamp: Double = 0.0,
+)
