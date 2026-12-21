@@ -729,7 +729,7 @@ internal fun AiConfigDialog(state: TvBoxUiState, actions: TvBoxViewModel) {
 internal fun VideoApiConfigDialog(state: TvBoxUiState, actions: TvBoxViewModel) {
     PhoneConfigDialog(
         title = "手机扫码添加视频接口",
-        instructions = "在手机上填写接口名称和 MacCms 地址，提交后添加到电视的视频接口列表。",
+        instructions = "在手机上填写 TVBox JSON 配置网址即可批量导入影视站点；也可手动填写单个 MacCMS 接口。",
         url = state.videoApiConfigServerUrl,
         savedMessage = state.videoApiConfigSavedMessage,
         error = state.videoApiConfigServerError,
