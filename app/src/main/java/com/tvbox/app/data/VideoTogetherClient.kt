@@ -33,7 +33,7 @@ class VideoTogetherClient(
     private val serverBaseUrl: String = DEFAULT_SERVER_BASE_URL,
     private val language: String = "zh-CN",
     private val httpClient: OkHttpClient = OkHttpClient.Builder()
-         .connectTimeout(12, TimeUnit.SECONDS)
+        .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS)
         .pingInterval(25, TimeUnit.SECONDS)
         .build(),
@@ -50,6 +50,7 @@ class VideoTogetherClient(
     val events: SharedFlow<VideoTogetherEvent> = _events
 
     private val tempUserId: String = UUID.randomUUID().toString()
+    @Volatile
     private var socket: WebSocket? = null
     private var activeRoomName: String? = null
     private var activePassword: String? = null
@@ -96,7 +97,9 @@ class VideoTogetherClient(
             .addQueryParameter("videoTitle", title)
             .build()
 
-        val response = httpClient.newCall(Request.Builder().url(url).get().build()).execute()
+        val call = httpClient.newCall(Request.Builder().url(url).get().build())
+        call.timeout().timeout(20, TimeUnit.SECONDS)
+        val response = call.execute()
         val body = response.body?.string().orEmpty()
         if (!response.isSuccessful) {
             throw IOException("创建一起看房间失败：HTTP ${response.code} ${body.take(300)}")
