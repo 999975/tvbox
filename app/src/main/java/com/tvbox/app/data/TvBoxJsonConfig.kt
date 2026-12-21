@@ -37,7 +37,7 @@ internal suspend fun fetchTvBoxJsonApiLines(configUrl: String): List<CustomVideo
     withContext(Dispatchers.IO) {
         val url = configUrl.trim().toHttpUrlOrNull()
             ?: throw IllegalArgumentException("请输入有效的 TVBox JSON 配置网址。")
-        require(url.isHttps || url.isHttp) { "配置网址必须使用 HTTP 或 HTTPS。" }
+        require(url.scheme == "https" || url.scheme == "http") { "配置网址必须使用 HTTP 或 HTTPS。" }
         require(url.username.isEmpty() && url.encodedPassword.isEmpty()) { "配置网址不能包含账号密码。" }
         val request = Request.Builder().url(url).header("Accept", "application/json").build()
         tvBoxConfigClient.newCall(request).execute().use { response ->
