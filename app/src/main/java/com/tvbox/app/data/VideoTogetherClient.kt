@@ -128,15 +128,26 @@ class VideoTogetherClient(
         val room = runCatching { json.decodeFromString<VideoTogetherRoom>(roomJson.toString()) }
             .getOrElse { throw IOException("无法解析房间信息", it) }
 
+        // Save the created room snapshot before opening the socket. If the socket
+        // opens asynchronously (or the network is temporarily unavailable), onOpen
+        // can still restore the host's room state without losing the room identity.
+        val localTimestampForState = nowSeconds()
+        lastHostStateData = buildJsonObject {
+            put("tempUser", tempUserId)
+            put("password", password)
+            put("name", name)
+            put("playbackRate", playbackRate)
+            put("currentTime", currentTimeSeconds)
+            put("paused", paused)
+            put("url", mediaUrl)
+            put("lastUpdateClientTime", localTimestampForState)
+            put("duration", durationSeconds)
+            put("protected", password.isNotEmpty())
+            put("videoTitle", title)
+            put("sendLocalTimestamp", localTimestampForState)
+            put("m3u8Url", mediaUrl.takeIf { it.contains(".m3u8", ignoreCase = true) }.orEmpty())
+        }
         connectSocket()
-        sendHostState(
-            mediaUrl = mediaUrl,
-            title = title,
-            currentTimeSeconds = currentTimeSeconds,
-            durationSeconds = durationSeconds,
-            paused = paused,
-            playbackRate = playbackRate,
-        )
         room
     }
 
