@@ -94,7 +94,7 @@ class PhoneConfigServerTest {
         val ai = aiConfigServer(scope, AiProviders.default, "test-model",
             onSubmit = { _, _ -> error("A read must never save settings") }, hostProvider = ::loopback)
         val video = videoApiConfigServer(scope,
-            onSubmit = { _, _ -> error("A read must never save settings") }, hostProvider = ::loopback)
+            onSubmit = { _, _, _ -> error("A read must never save settings") }, hostProvider = ::loopback)
         for (server in listOf(ai, video)) {
             try {
                 val url = server.start()
@@ -254,10 +254,10 @@ class PhoneConfigServerTest {
         val received = AtomicReference<String>()
         val server = videoApiConfigServer(
             scope,
-            onSubmit = { name, address ->
+            onSubmit = { name, address, jsonUrl ->
                 if (name.isBlank()) PhoneFormSubmission.Invalid("接口名称需要填写。")
                 else {
-                    received.set("$name:$address")
+                    received.set("$name:$address:$jsonUrl")
                     PhoneFormSubmission.Accepted
                 }
             },
@@ -272,7 +272,7 @@ class PhoneConfigServerTest {
             assertEquals(400, invalid.code)
             assertTrue(invalid.body.contains("接口名称需要填写"))
             assertEquals(200, request(saveUrl(url), "$token&lineName=test&apiUrl=$encodedAddress").code)
-            assertEquals("test:$address", received.get())
+            assertEquals("test:$address:", received.get())
         } finally {
             server.stop()
         }
@@ -283,7 +283,7 @@ class PhoneConfigServerTest {
         val expired = CountDownLatch(1)
         val server = videoApiConfigServer(
             scope,
-            onSubmit = { _, _ -> error("Expired session must never save settings") },
+            onSubmit = { _, _, _ -> error("Expired session must never save settings") },
             onExpired = { expired.countDown() },
             hostProvider = ::loopback,
             ttlMillis = 80,
@@ -296,7 +296,7 @@ class PhoneConfigServerTest {
             server.stop()
         }
         val replacement = videoApiConfigServer(
-            scope, onSubmit = { _, _ -> error("Stopped session must never save settings") }, hostProvider = ::loopback,
+            scope, onSubmit = { _, _, _ -> error("Stopped session must never save settings") }, hostProvider = ::loopback,
         )
         try {
             val url = replacement.start()
