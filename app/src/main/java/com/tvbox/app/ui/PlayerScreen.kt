@@ -229,7 +229,7 @@ fun PlayerScreen(
             }
         }
     }
-    LaunchedEffect(togetherConnection, togetherHost, player, episode.url) {
+    LaunchedEffect(togetherConnection, togetherHost, togetherRoomJoined, player, episode.url) {
         if (togetherConnection != VideoTogetherConnection.CONNECTED || togetherHost || !togetherRoomJoined) return@LaunchedEffect
         while (true) {
             val currentUrl = player.currentMediaItem?.localConfiguration?.uri?.toString() ?: episode.url
@@ -1121,7 +1121,7 @@ fun PlayerScreen(
             VideoTogetherDialog(
                 roomName = togetherRoomName,
                 password = togetherPassword,
-                connected = togetherConnection != VideoTogetherConnection.DISCONNECTED,
+                connected = togetherRoomJoined,
                 status = togetherStatus,
                 onRoomNameChange = { togetherRoomName = it },
                 onPasswordChange = { togetherPassword = it },
