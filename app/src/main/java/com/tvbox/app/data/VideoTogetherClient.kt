@@ -1,6 +1,9 @@
 package com.tvbox.app.data
 
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -26,8 +29,8 @@ import java.util.concurrent.TimeUnit
 /**
  * Native client for the public VideoTogether room protocol.
  *
- * This class only transports room state. It deliberately does not resolve browser page URLs
- * into media URLs and never proxies HLS segments.
+ * This client transports room state and the official HLS manifest/redirect metadata exchange.
+ * HLS manifests are served from the local playback parser cache; media segments are never proxied.
  */
 class VideoTogetherClient(
     private val serverBaseUrl: String = DEFAULT_SERVER_BASE_URL,
@@ -50,6 +53,7 @@ class VideoTogetherClient(
     val events: SharedFlow<VideoTogetherEvent> = _events
 
     private val tempUserId: String = UUID.randomUUID().toString()
+    private val protocolScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     @Volatile
     private var socket: WebSocket? = null
     private var activeRoomName: String? = null
@@ -275,10 +279,50 @@ class VideoTogetherClient(
                 }.getOrNull() ?: return
                 _events.tryEmit(VideoTogetherEvent.RoomUpdated(method, room))
             }
+            "m3u8_req" -> {
+                val playlistUrl = data["m3u8Url"]?.toString()?.trim('"').orEmpty()
+                if (playlistUrl.isNotBlank()) {
+                    val content = VideoTogetherHlsRegistry.content(playlistUrl).orEmpty()
+                    send("m3u8_resp", buildJsonObject {
+                        put("m3u8Url", playlistUrl)
+                        put("content", content)
+                    })
+                }
+            }
+            "url_req" -> {
+                val playlistUrl = data["m3u8Url"]?.toString()?.trim('"').orEmpty()
+                val index = data["idx"]?.toString()?.toIntOrNull()
+                val origin = data["origin"]?.toString()?.trim('"').orEmpty()
+                if (playlistUrl.isNotBlank() && index != null && origin.isNotBlank()) {
+                    protocolScope.launch {
+                        val mediaUrl = VideoTogetherHlsRegistry.mediaUrl(playlistUrl, index)
+                        val resolved = mediaUrl?.let(::resolveFinalMediaUrl)
+                        if (!resolved.isNullOrBlank()) {
+                            send("url_resp", buildJsonObject {
+                                put("origin", origin)
+                                put("real", resolved)
+                            })
+                        }
+                    }
+                }
+            }
             "replay_timestamp" -> _events.tryEmit(VideoTogetherEvent.TimestampReply(data.toString()))
             else -> _events.tryEmit(VideoTogetherEvent.OtherMessage(method))
         }
     }
+
+    /**
+     * Mirrors the official extension's Fetch(url).url behavior: follow redirects and return
+     * the final URL, then close the response without reading or relaying segment bytes.
+     */
+    private fun resolveFinalMediaUrl(url: String): String? = runCatching {
+        val scheme = url.substringBefore(':', "").lowercase()
+        if (scheme != "http" && scheme != "https") return@runCatching null
+        val request = Request.Builder().url(url).get().build()
+        httpClient.newCall(request).execute().use { response ->
+            response.request.url.toString()
+        }
+    }.getOrNull()
 
     private fun nowSeconds(): Double = System.currentTimeMillis() / 1000.0
 
