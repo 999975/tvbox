@@ -181,9 +181,14 @@ fun PlayerScreen(
                             togetherStatus = "已连接房间，但视频地址不匹配；为避免切错线路，暂不自动切换"
                             return@collect
                         }
+                        if (player.playbackState != Player.STATE_READY) {
+                            togetherStatus = "已加入房间，等待本机视频就绪后同步"
+                            return@collect
+                        }
                         val serverNow = System.currentTimeMillis() / 1000.0 + togetherServerOffsetSeconds
                         val remoteSeconds = (
-                            room.currentTime +
+                            if (room.paused) room.currentTime
+                            else room.currentTime +
                                 (serverNow - room.lastUpdateClientTime).coerceAtLeast(0.0) * room.playbackRate
                             ).coerceAtLeast(0.0)
                         val boundedSeconds = if (player.duration > 0L) {
