@@ -143,9 +143,16 @@ fun PlayerScreen(
     val togetherClient = remember { VideoTogetherClient() }
     val togetherScope = rememberCoroutineScope()
     val togetherConnection by togetherClient.connection.collectAsState()
+    val togetherPreferences = remember(context) {
+        context.getSharedPreferences("videotogether_preferences", Context.MODE_PRIVATE)
+    }
     var togetherDialogVisible by remember { mutableStateOf(false) }
-    var togetherRoomName by remember(movie.id) { mutableStateOf(movie.name.take(40)) }
-    var togetherPassword by remember { mutableStateOf("") }
+    var togetherRoomName by remember(movie.id) {
+        mutableStateOf(togetherPreferences.getString("room_name", movie.name.take(40)) ?: movie.name.take(40))
+    }
+    var togetherPassword by remember {
+        mutableStateOf(togetherPreferences.getString("room_password", "").orEmpty())
+    }
     var togetherHost by remember { mutableStateOf(false) }
     var togetherRoomJoined by remember { mutableStateOf(false) }
     var togetherStatus by remember { mutableStateOf("创建房间或输入房间名称加入") }
@@ -1130,8 +1137,14 @@ fun PlayerScreen(
                 password = togetherPassword,
                 connected = togetherRoomJoined,
                 status = togetherStatus,
-                onRoomNameChange = { togetherRoomName = it },
-                onPasswordChange = { togetherPassword = it },
+                onRoomNameChange = {
+                    togetherRoomName = it
+                    togetherPreferences.edit().putString("room_name", it).apply()
+                },
+                onPasswordChange = {
+                    togetherPassword = it
+                    togetherPreferences.edit().putString("room_password", it).apply()
+                },
                 onCreate = {
                     val roomName = togetherRoomName.trim()
                     togetherHost = true
