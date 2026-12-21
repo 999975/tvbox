@@ -3,6 +3,8 @@ package com.tvbox.app.data
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -64,6 +66,9 @@ class VideoTogetherClient(
     private var activeRoomName: String? = null
     private var activePassword: String? = null
     private var hostMode: Boolean = false
+    private var lastHostStateData: JsonObject? = null
+    private var reconnectJob: Job? = null
+    private var reconnectAttempt: Int = 0
 
     @Volatile
     private var closedByUser: Boolean = false
@@ -143,13 +148,7 @@ class VideoTogetherClient(
         hostMode = false
         closedByUser = false
         connectSocket()
-        send(
-            method = "/room/join",
-            data = buildJsonObject {
-                put("name", name)
-                put("password", password)
-            },
-        )
+        // The join request is sent from onOpen, so reconnects follow the same path.
     }
 
     /** Publishes host playback state. Call periodically and on play/pause/seek/speed changes. */
@@ -166,24 +165,23 @@ class VideoTogetherClient(
         val password = activePassword ?: return
         if (!hostMode) return
         val localTimestamp = nowSeconds()
-        send(
-            method = "/room/update",
-            data = buildJsonObject {
-                put("tempUser", tempUserId)
-                put("password", password)
-                put("name", name)
-                put("playbackRate", playbackRate)
-                put("currentTime", currentTimeSeconds)
-                put("paused", paused)
-                put("url", mediaUrl)
-                put("lastUpdateClientTime", localTimestamp)
-                put("duration", durationSeconds)
-                put("protected", password.isNotEmpty())
-                put("videoTitle", title)
-                put("sendLocalTimestamp", localTimestamp)
-                put("m3u8Url", m3u8Url)
-            },
-        )
+        val data = buildJsonObject {
+            put("tempUser", tempUserId)
+            put("password", password)
+            put("name", name)
+            put("playbackRate", playbackRate)
+            put("currentTime", currentTimeSeconds)
+            put("paused", paused)
+            put("url", mediaUrl)
+            put("lastUpdateClientTime", localTimestamp)
+            put("duration", durationSeconds)
+            put("protected", password.isNotEmpty())
+            put("videoTitle", title)
+            put("sendLocalTimestamp", localTimestamp)
+            put("m3u8Url", m3u8Url)
+        }
+        lastHostStateData = data
+        send("/room/update", data)
     }
 
     /** Reports member presence using the official protocol's intentionally misspelled field. */
@@ -207,16 +205,20 @@ class VideoTogetherClient(
 
     fun leaveRoom() {
         closedByUser = true
+        reconnectJob?.cancel()
+        reconnectJob = null
         socket?.close(1000, "leave room")
         socket = null
         activeRoomName = null
         activePassword = null
+        lastHostStateData = null
         hostMode = false
+        reconnectAttempt = 0
         _connection.value = VideoTogetherConnection.DISCONNECTED
     }
 
     private fun connectSocket() {
-        if (socket != null) return
+        if (socket != null || closedByUser) return
         val wsUrl = serverBaseUrl.toHttpUrl().newBuilder()
             .scheme(if (serverBaseUrl.startsWith("https://")) "https" else "http")
             .addPathSegments("ws")
@@ -227,8 +229,23 @@ class VideoTogetherClient(
         socket = httpClient.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 socket = webSocket
+                reconnectJob?.cancel()
+                reconnectJob = null
+                reconnectAttempt = 0
                 _connection.value = VideoTogetherConnection.CONNECTED
                 _events.tryEmit(VideoTogetherEvent.Connected)
+
+                // Restore the previous role automatically after every successful reconnect.
+                val roomName = activeRoomName ?: return
+                val password = activePassword ?: return
+                if (hostMode) {
+                    lastHostStateData?.let { send("/room/update", it) }
+                } else {
+                    send("/room/join", buildJsonObject {
+                        put("name", roomName)
+                        put("password", password)
+                    })
+                }
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
@@ -236,11 +253,12 @@ class VideoTogetherClient(
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                if (socket === webSocket) socket = null
                 if (!closedByUser) {
                     _connection.value = VideoTogetherConnection.DISCONNECTED
                     _events.tryEmit(VideoTogetherEvent.Failure(t.message ?: "一起看连接失败"))
+                    scheduleReconnect()
                 }
-                if (socket === webSocket) socket = null
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
@@ -248,9 +266,23 @@ class VideoTogetherClient(
                 if (!closedByUser) {
                     _connection.value = VideoTogetherConnection.DISCONNECTED
                     _events.tryEmit(VideoTogetherEvent.Failure("一起看连接已断开"))
+                    scheduleReconnect()
                 }
             }
         })
+    }
+
+    /** Retry the same room and role with capped exponential backoff. */
+    private fun scheduleReconnect() {
+        if (closedByUser || activeRoomName.isNullOrBlank() || reconnectJob?.isActive == true) return
+        reconnectAttempt = (reconnectAttempt + 1).coerceAtMost(6)
+        val delayMs = (1_000L shl (reconnectAttempt - 1)).coerceAtMost(30_000L)
+        reconnectJob = protocolScope.launch {
+            delay(delayMs)
+            if (!closedByUser && activeRoomName != null && socket == null) {
+                connectSocket()
+            }
+        }
     }
 
     private fun send(method: String, data: JsonObject) {
