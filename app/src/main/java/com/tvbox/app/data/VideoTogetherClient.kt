@@ -233,7 +233,10 @@ class VideoTogetherClient(
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
                 if (socket === webSocket) socket = null
-                if (!closedByUser) _connection.value = VideoTogetherConnection.DISCONNECTED
+                if (!closedByUser) {
+                    _connection.value = VideoTogetherConnection.DISCONNECTED
+                    _events.tryEmit(VideoTogetherEvent.Failure("一起看连接已断开"))
+                }
             }
         })
     }
