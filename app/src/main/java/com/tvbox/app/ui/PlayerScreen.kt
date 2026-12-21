@@ -1078,6 +1078,7 @@ fun PlayerScreen(
                 onInteraction = { controlsInteraction++ },
                 onScrubbing = { scrubbing = it },
                 onVideoTogether = { togetherDialogVisible = true; controlsInteraction++ },
+                videoTogetherConnected = togetherRoomJoined,
             )
         } else if (
             state.appSettings.showPlaybackProgressLine && !resumeFailed &&
