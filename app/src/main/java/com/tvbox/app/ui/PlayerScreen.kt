@@ -166,12 +166,16 @@ fun PlayerScreen(
         togetherClient.events.collect { event ->
             when (event) {
                 VideoTogetherEvent.Connected -> {
-                    togetherStatus = "已连接一起看服务器，等待房间状态"
+                    togetherStatus = if (togetherRoomJoined) {
+                        "连接已恢复，正在恢复房间状态"
+                    } else {
+                        "已连接一起看服务器，等待房间状态"
+                    }
                 }
                 is VideoTogetherEvent.Failure -> {
-                    togetherRoomJoined = false
-                    togetherClient.leaveRoom()
-                    togetherStatus = "一起看连接失败：${event.message}"
+                    // A transient socket failure must not leave/delete the active room.
+                    // VideoTogetherClient retains the room credentials and retries in background.
+                    togetherStatus = "连接中断，正在自动恢复：${event.message}"
                 }
                 is VideoTogetherEvent.RoomUpdated -> {
                     val room = event.room
