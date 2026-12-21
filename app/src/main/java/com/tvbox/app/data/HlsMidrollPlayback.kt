@@ -45,12 +45,13 @@ internal class MidrollMediaSourceFactory(context: Context, private val enabled: 
     }
 
     fun create(item: MediaItem): MidrollMediaSource {
-        if (!enabled) return MidrollMediaSource(fallback.createMediaSource(item), null)
         val config = checkNotNull(item.localConfiguration)
-        val supportsProbe = config.uri.scheme in listOf("http", "https") &&
+        val supportsHls = config.uri.scheme in listOf("http", "https") &&
             Util.inferContentTypeForUriAndMimeType(config.uri, config.mimeType) == C.CONTENT_TYPE_HLS
-        if (!supportsProbe) return MidrollMediaSource(fallback.createMediaSource(item), null)
-        val detector = HlsMidrollSession(probeClient)
+        if (!supportsHls) return MidrollMediaSource(fallback.createMediaSource(item), null)
+        val detector = if (enabled) HlsMidrollSession(probeClient) else null
+        // Keep Media3's normal HLS data source and parser behavior; the parser wrapper only
+        // tees the already-loaded manifest bytes into a bounded in-memory registry.
         val source = HlsMediaSource.Factory(dataSource)
             .setPlaylistParserFactory(MidrollPlaylistParserFactory(detector))
             .createMediaSource(item)
@@ -63,34 +64,33 @@ internal data class MidrollMediaSource(val source: MediaSource, val detector: Hl
 
 @UnstableApi
 private class MidrollPlaylistParserFactory(
-    private val session: HlsMidrollSession,
+    private val session: HlsMidrollSession?,
 ) : HlsPlaylistParserFactory {
     private val delegate = DefaultHlsPlaylistParserFactory()
 
     override fun createPlaylistParser(): ParsingLoadable.Parser<HlsPlaylist> =
-        observeMediaPlaylist(delegate.createPlaylistParser())
+        observePlaylist(delegate.createPlaylistParser())
 
     override fun createPlaylistParser(
         multivariantPlaylist: HlsMultivariantPlaylist,
         previousMediaPlaylist: HlsMediaPlaylist?,
-    ): ParsingLoadable.Parser<HlsPlaylist> {
-        val parser = delegate.createPlaylistParser(multivariantPlaylist, previousMediaPlaylist)
-        // A single media rendition drives the original timeline. Separate audio or alternate variants may differ.
-        val singleMediaRendition = multivariantPlaylist.variants.size == 1 &&
-            multivariantPlaylist.videos.isEmpty() && multivariantPlaylist.audios.isEmpty()
-        return if (singleMediaRendition) observeMediaPlaylist(parser) else parser
-    }
+    ): ParsingLoadable.Parser<HlsPlaylist> =
+        observePlaylist(delegate.createPlaylistParser(multivariantPlaylist, previousMediaPlaylist))
 
-    private fun observeMediaPlaylist(parser: ParsingLoadable.Parser<HlsPlaylist>): ParsingLoadable.Parser<HlsPlaylist> =
+    private fun observePlaylist(parser: ParsingLoadable.Parser<HlsPlaylist>): ParsingLoadable.Parser<HlsPlaylist> =
         ParsingLoadable.Parser { uri, stream ->
             val prefix = stream.readPrefix(MAX_PLAYLIST_BYTES + 1)
             val replay = SequenceInputStream(ByteArrayInputStream(prefix), stream)
             val playlist = parser.parse(uri, replay)
-            if (playlist is HlsMediaPlaylist && playlist.hasEndTag && prefix.size <= MAX_PLAYLIST_BYTES) {
-                val base = runCatching { URI(uri.toString()) }.getOrNull()
-                if (base != null) {
-                    val confirmed = session.observe(base, prefix, playlist.durationUs)
-                    Log.i("TVBoxMidroll", "manifest durationMs=${playlist.durationUs / 1_000} marked=$confirmed")
+            if (prefix.size <= MAX_PLAYLIST_BYTES) {
+                val content = prefix.toString(Charsets.UTF_8)
+                VideoTogetherHlsRegistry.capture(uri.toString(), content)
+                if (playlist is HlsMediaPlaylist && playlist.hasEndTag && session != null) {
+                    val base = runCatching { URI(uri.toString()) }.getOrNull()
+                    if (base != null) {
+                        val confirmed = session.observe(base, prefix, playlist.durationUs)
+                        Log.i("TVBoxMidroll", "manifest durationMs=${playlist.durationUs / 1_000} marked=$confirmed")
+                    }
                 }
             }
             playlist
