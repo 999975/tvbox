@@ -4,7 +4,7 @@ import kotlinx.coroutines.CoroutineScope
 
 internal fun videoApiConfigServer(
     scope: CoroutineScope,
-    onSubmit: suspend (String, String) -> PhoneFormSubmission,
+    onSubmit: suspend (String, String, String) -> PhoneFormSubmission,
     onExpired: suspend () -> Unit = {},
     hostProvider: () -> String = ::phoneFormLocalAddress,
     ttlMillis: Long = PHONE_FORM_TTL_MILLIS,
@@ -12,10 +12,10 @@ internal fun videoApiConfigServer(
     parentScope = scope,
     submitPath = "/save",
     renderForm = { token, values, error ->
-        configPage(token, values["lineName"].orEmpty(), values["apiUrl"].orEmpty(), error)
+        configPage(token, values["lineName"].orEmpty(), values["apiUrl"].orEmpty(), values["configUrl"].orEmpty(), error)
     },
     savedPage = ::savedPage,
-    onSubmit = { values -> onSubmit(values["lineName"].orEmpty().trim(), values["apiUrl"].orEmpty().trim()) },
+    onSubmit = { values -> onSubmit(values["lineName"].orEmpty().trim(), values["apiUrl"].orEmpty().trim(), values["configUrl"].orEmpty().trim()) },
     onExpired = onExpired,
     hostProvider = hostProvider,
     ttlMillis = ttlMillis,
@@ -25,6 +25,7 @@ private fun configPage(
     token: String,
     lineName: String = "",
     apiUrl: String = "",
+    configUrl: String = "",
     error: String? = null,
 ): String {
     return """
@@ -51,15 +52,19 @@ private fun configPage(
           <main>
             <h1>TVBox 视频接口配置</h1>
             <div class="panel">
-              <p>添加 MacCms 视频接口后，会同步到电视设置页的视频接口列表。</p>
+              <p>可导入 TVBox JSON 配置，也可以手动添加单个 MacCMS 接口。</p>
               <p class="hint">示例：https://example.com/api.php/provide/vod</p>
               ${error?.let { "<p class=\"error\">${it.phoneFormEscape()}</p>" }.orEmpty()}
               <form method="post" action="/save">
                 <input type="hidden" name="token" value="$token" />
-                <label for="lineName">接口名称</label>
-                <input id="lineName" name="lineName" value="${lineName.phoneFormEscape()}" autocomplete="off" required />
-                <label for="apiUrl">MacCms 接口地址</label>
-                <input id="apiUrl" name="apiUrl" value="${apiUrl.phoneFormEscape()}" inputmode="url" autocomplete="off" required />
+                <label for="configUrl">TVBox JSON 配置网址（优先使用）</label>
+                <input id="configUrl" name="configUrl" value="${configUrl.phoneFormEscape()}" inputmode="url" autocomplete="off" placeholder="https://example.com/tvbox.json" />
+                <p class="hint">导入配置中的 MacCMS 影视站点（type=1），一次添加多个站点。</p>
+                <hr />
+                <label for="lineName">单个接口名称</label>
+                <input id="lineName" name="lineName" value="${lineName.phoneFormEscape()}" autocomplete="off" />
+                <label for="apiUrl">单个 MacCMS 接口地址</label>
+                <input id="apiUrl" name="apiUrl" value="${apiUrl.phoneFormEscape()}" inputmode="url" autocomplete="off" />
                 <button type="submit">确认同步到电视</button>
               </form>
             </div>
