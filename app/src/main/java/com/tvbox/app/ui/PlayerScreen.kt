@@ -336,7 +336,7 @@ fun PlayerScreen(
         }
     }
     LaunchedEffect(controlsVisible, controlsPanel, controlsInteraction, uiPlaying, scrubbing) {
-        if (controlsVisible && controlsPanel == PlayerPanel.None && uiPlaying && !scrubbing) {
+        if (controlsVisible && controlsPanel == PlayerPanel.None && !scrubbing) {
             delay(5_000)
             controlsVisible = false
             playerFocusRequester.requestFocus()
