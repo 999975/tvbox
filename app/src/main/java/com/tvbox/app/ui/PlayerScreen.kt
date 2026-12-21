@@ -615,7 +615,13 @@ fun PlayerScreen(
         }
     }
     DisposableEffect(activity) {
-        onDispose { activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
+        onDispose {
+            activity?.requestedOrientation = if (isTelevision) {
+                ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            } else {
+                ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            }
+        }
     }
 
     LaunchedEffect(playbackSources) {
@@ -1076,14 +1082,6 @@ fun PlayerScreen(
             },
             modifier = Modifier.fillMaxSize(),
         )
-        if (state.appSettings.showPlaybackClock && controlsPanel == PlayerPanel.None) {
-            PlaybackBeijingClock(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.End))
-                    .padding(top = 14.dp, end = 20.dp),
-            )
-        }
         if (controlsVisible) {
             PlayerControls(
                 title = movie.name, sources = movie.playSources,
@@ -1121,15 +1119,6 @@ fun PlayerScreen(
                 onScrubbing = { scrubbing = it },
                 onVideoTogether = { togetherDialogVisible = true; controlsInteraction++ },
                 videoTogetherConnected = togetherRoomJoined,
-            )
-        } else if (
-            state.appSettings.showPlaybackProgressLine && !resumeFailed &&
-            uiDuration > 0L && progressMediaId == state.currentPlaybackKey()
-        ) {
-            PlaybackProgressLine(
-                positionMs = { uiPosition },
-                durationMs = uiDuration,
-                modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
         if (resumeFailed) {
