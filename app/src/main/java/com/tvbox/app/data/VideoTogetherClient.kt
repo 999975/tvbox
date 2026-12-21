@@ -54,6 +54,11 @@ class VideoTogetherClient(
 
     private val tempUserId: String = UUID.randomUUID().toString()
     private val protocolScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    // Redirect resolution is metadata-only; bound it so a stalled segment server cannot
+    // leave an official url_req unanswered indefinitely. The main playback client is untouched.
+    private val redirectResolutionClient = httpClient.newBuilder()
+        .callTimeout(5, TimeUnit.SECONDS)
+        .build()
     @Volatile
     private var socket: WebSocket? = null
     private var activeRoomName: String? = null
@@ -319,7 +324,7 @@ class VideoTogetherClient(
         val scheme = url.substringBefore(':', "").lowercase()
         if (scheme != "http" && scheme != "https") return@runCatching null
         val request = Request.Builder().url(url).get().build()
-        httpClient.newCall(request).execute().use { response ->
+        redirectResolutionClient.newCall(request).execute().use { response ->
             response.request.url.toString()
         }
     }.getOrNull()
