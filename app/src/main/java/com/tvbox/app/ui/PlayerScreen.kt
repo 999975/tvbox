@@ -174,12 +174,13 @@ fun PlayerScreen(
                         togetherStatus = "已加入房间：${room.name}"
                     }
                     if (!togetherHost && (event.method == "/room/join" || event.method == "/room/update")) {
+                        // Different providers/devices may expose different signed media URLs
+                        // for the same episode. Room membership is the user's confirmation that
+                        // both players are watching the intended title, so synchronize timeline
+                        // and playback state without replacing the local media source.
                         val currentUrl = player.currentMediaItem?.localConfiguration?.uri?.toString() ?: episode.url
-                        val sameSource = room.url == currentUrl ||
-                            (room.m3u8Url.isNotBlank() && room.m3u8Url == currentUrl)
-                        if (!sameSource) {
-                            togetherStatus = "已连接房间，但视频地址不匹配；为避免切错线路，暂不自动切换"
-                            return@collect
+                        if (room.url.isNotBlank() && room.url != currentUrl) {
+                            togetherStatus = "播放地址不同，保持本机线路并同步进度"
                         }
                         if (player.playbackState != Player.STATE_READY) {
                             togetherStatus = "已加入房间，等待本机视频就绪后同步"
