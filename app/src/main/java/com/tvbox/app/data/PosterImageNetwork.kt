@@ -7,16 +7,14 @@ import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import org.conscrypt.Conscrypt
 import java.io.IOException
+import java.net.SocketException
 import java.security.SecureRandom
-import java.security.cert.X509Certificate
 import javax.net.ssl.SSLContext
-import javax.net.ssl.SSLHandshakeException
-import javax.net.ssl.TrustManager
 import javax.net.ssl.X509TrustManager
 
 /**
  * Uses a modern, image-only TLS provider for legacy Android devices.
- * Video, API and VideoTogether clients keep their existing platform TLS configuration.
+ * Video, API and VideoTogether clients keep their existing network configuration.
  */
 internal object PosterImageNetwork {
     private const val JYFT_HOST = "static.jyft.tv"
@@ -29,15 +27,10 @@ internal object PosterImageNetwork {
 
     fun install(context: Context) {
         val tlsContext = createConscryptTlsContext()
-        // Some legacy image hosts or intermediaries reset connections during HTTP/2
-        // negotiation. Keep this compatibility setting scoped to poster traffic.
+        // Keep the legacy-device transport workaround limited to poster traffic.
         val strictClient = OkHttpClient.Builder()
             .protocols(listOf(Protocol.HTTP_1_1))
             .sslSocketFactory(tlsContext.socketFactory, platformTrustManager())
-            .build()
-        val fallbackClient = OkHttpClient.Builder()
-            .protocols(listOf(Protocol.HTTP_1_1))
-            .sslSocketFactory(createConscryptFallbackContext().socketFactory, fallbackTrustManager())
             .build()
 
         val imageClient = strictClient.newBuilder()
@@ -52,25 +45,27 @@ internal object PosterImageNetwork {
                 val compatibleRequest = requestBuilder.build()
                 try {
                     chain.proceed(compatibleRequest)
-                } catch (firstError: SSLHandshakeException) {
-                    android.util.Log.e(
+                } catch (firstError: IOException) {
+                    if (!isConnectionReset(firstError)) {
+                        throw firstError
+                    }
+                    android.util.Log.w(
                         "TVBoxImage",
-                        "poster_tls_first_failed host=$host ${describeFailure(firstError)}",
+                        "poster_connection_reset_retry host=$host ${describeFailure(firstError)}",
                         firstError,
                     )
                     try {
-                        fallbackClient.newCall(compatibleRequest).execute()
-                    } catch (retryError: Exception) {
-                        val first = describeFailure(firstError)
-                        val retry = describeFailure(retryError)
+                        // One fresh connection, same strict TLS validation and HTTP/1.1.
+                        strictClient.newCall(compatibleRequest).execute()
+                    } catch (retryError: IOException) {
                         val combined = IOException(
-                            "首次TLS握手失败：$first\\n兼容重试失败：$retry",
+                            "图片连接重置，严格HTTPS重试仍失败：首次=${describeFailure(firstError)}；重试=${describeFailure(retryError)}",
                             retryError,
                         )
                         combined.addSuppressed(firstError)
                         android.util.Log.e(
                             "TVBoxImage",
-                            "poster_tls_retry_failed host=$host first=[$first] retry=[$retry]",
+                            "poster_connection_reset_retry_failed host=$host",
                             combined,
                         )
                         throw combined
@@ -91,12 +86,6 @@ internal object PosterImageNetwork {
         return context
     }
 
-    private fun createConscryptFallbackContext(): SSLContext {
-        val context = SSLContext.getInstance("TLS", Conscrypt.newProvider())
-        context.init(null, arrayOf<TrustManager>(fallbackTrustManager()), SecureRandom())
-        return context
-    }
-
     private fun platformTrustManager(): X509TrustManager {
         val factory = javax.net.ssl.TrustManagerFactory.getInstance(
             javax.net.ssl.TrustManagerFactory.getDefaultAlgorithm(),
@@ -105,10 +94,23 @@ internal object PosterImageNetwork {
         return factory.trustManagers.filterIsInstance<X509TrustManager>().first()
     }
 
-    private fun fallbackTrustManager(): X509TrustManager = object : X509TrustManager {
-        override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
-        override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) = Unit
-        override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) = Unit
+    private fun isConnectionReset(error: Throwable): Boolean {
+        var current: Throwable? = error
+        var depth = 0
+        while (current != null && depth < 8) {
+            if (current is SocketException) {
+                val message = current.message.orEmpty().lowercase()
+                if (message.contains("reset") || message.contains("abort")) return true
+            }
+            val message = current.message.orEmpty().lowercase()
+            if (message.contains("connection reset") ||
+                message.contains("connection aborted") ||
+                message.contains("software caused connection abort")
+            ) return true
+            current = current.cause
+            depth++
+        }
+        return false
     }
 
     private fun describeFailure(error: Throwable): String {
