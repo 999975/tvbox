@@ -2607,6 +2607,9 @@ class TvBoxViewModel(
             "VideoTogether",
             "viewmodel_go_back instance=${System.identityHashCode(this)} screen=${current.screen} room_connection=${videoTogetherClient.connection.value}",
         )
+        if (current.screen == TvScreen.Player) {
+            videoTogetherClient.logLifecycleCheckpoint("player_back_pressed")
+        }
         if (current.phoneSearchDialogVisible) {
             closePhoneSearchDialog()
             return true
