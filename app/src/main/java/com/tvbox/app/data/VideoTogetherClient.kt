@@ -234,6 +234,11 @@ class VideoTogetherClient(
     }
 
     fun leaveRoom() {
+        android.util.Log.w(
+            "VideoTogether",
+            "leave_room invoked host=$hostMode room_active=${!activeRoomName.isNullOrBlank()}",
+            Throwable("leaveRoom caller"),
+        )
         closedByUser = true
         roomKeepAliveJob?.cancel()
         roomKeepAliveJob = null
@@ -259,6 +264,10 @@ class VideoTogetherClient(
      */
     private fun startRoomKeepAlive() {
         roomKeepAliveJob?.cancel()
+        android.util.Log.i(
+            "VideoTogether",
+            "room_keepalive_started host=$hostMode room_active=${!activeRoomName.isNullOrBlank()}",
+        )
         roomKeepAliveJob = protocolScope.launch {
             while (!closedByUser && !activeRoomName.isNullOrBlank()) {
                 delay(15_000)
