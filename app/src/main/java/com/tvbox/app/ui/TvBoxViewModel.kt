@@ -2603,6 +2603,10 @@ class TvBoxViewModel(
 
     fun goBack(): Boolean {
         val current = _state.value
+        android.util.Log.i(
+            "VideoTogether",
+            "viewmodel_go_back instance=${System.identityHashCode(this)} screen=${current.screen} room_connection=${videoTogetherClient.connection.value}",
+        )
         if (current.phoneSearchDialogVisible) {
             closePhoneSearchDialog()
             return true
@@ -3298,6 +3302,11 @@ class TvBoxViewModel(
     }
 
     override fun onCleared() {
+        android.util.Log.e(
+            "VideoTogether",
+            "viewmodel_on_cleared instance=${System.identityHashCode(this)} room_connection=${videoTogetherClient.connection.value}",
+            Throwable("ViewModel cleared"),
+        )
         videoTogetherClient.leaveRoom()
         closePhoneSearchDialog()
         activeAiConfigServer?.stop()
