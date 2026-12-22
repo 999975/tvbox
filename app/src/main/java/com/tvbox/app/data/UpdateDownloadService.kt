@@ -58,8 +58,10 @@ class UpdateDownloadService : Service() {
         val sha = intent.getStringExtra("sha").orEmpty()
         states[path] = AppDownloadStatus(total = size)
         try {
-            getSystemService(NotificationManager::class.java).createNotificationChannel(
-                NotificationChannel(CHANNEL, "应用更新下载", NotificationManager.IMPORTANCE_LOW))
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                getSystemService(NotificationManager::class.java).createNotificationChannel(
+                    NotificationChannel(CHANNEL, "应用更新下载", NotificationManager.IMPORTANCE_LOW))
+            }
             startForeground(NOTIFICATION_ID, notification(0, size))
         } catch (error: Exception) {
             Log.e("TVBoxUpdate", "Unable to start foreground download", error)
@@ -140,7 +142,13 @@ class UpdateDownloadService : Service() {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val progress = if (total > 0) ((received * 100) / total).toInt().coerceIn(0, 99) else 0
-        return Notification.Builder(this, CHANNEL).setSmallIcon(android.R.drawable.stat_sys_download)
+        val builder = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            Notification.Builder(this, CHANNEL)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+        }
+        return builder.setSmallIcon(android.R.drawable.stat_sys_download)
             .setContentTitle("TVBox 更新下载").setContentText(if (total > 0) "$progress%" else "正在下载")
             .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
             .setProgress(100, progress, total <= 0).build()
