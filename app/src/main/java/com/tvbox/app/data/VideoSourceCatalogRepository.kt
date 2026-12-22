@@ -62,11 +62,15 @@ internal data class CachedVideoSources(
     val checkedDay: String,
 )
 
-internal fun verifyVideoSourceCatalog(envelope: String, publicKey: PublicKey): VideoSourceCatalog {
+internal fun verifyVideoSourceCatalog(
+    envelope: String,
+    publicKey: PublicKey,
+    decodeBase64: (String) -> ByteArray = { Base64.decode(it, Base64.NO_WRAP) },
+): VideoSourceCatalog {
     require(envelope.length <= MAX_RESPONSE_BYTES)
     val signed = catalogJson.decodeFromString<SignedCatalog>(envelope)
-    val payload = Base64.decode(signed.payload, Base64.NO_WRAP)
-    val signature = Base64.decode(signed.signature, Base64.NO_WRAP)
+    val payload = decodeBase64(signed.payload)
+    val signature = decodeBase64(signed.signature)
     val verifier = Signature.getInstance("SHA256withRSA")
     verifier.initVerify(publicKey)
     verifier.update(payload)
@@ -90,6 +94,7 @@ internal class DefaultVideoSourceCatalogRepository(
     private val save: (CachedVideoSources) -> Unit,
     private val fetch: (String?) -> VideoSourceCatalogResponse,
     private val publicKey: PublicKey,
+    private val decodeBase64: (String) -> ByteArray = { Base64.decode(it, Base64.NO_WRAP) },
     private val nowMs: () -> Long = System::currentTimeMillis,
 ) : VideoSourceCatalogRepository {
     private val mutex = Mutex()
@@ -133,7 +138,7 @@ internal class DefaultVideoSourceCatalogRepository(
 
     private fun readVerified(): Pair<CachedVideoSources, VideoSourceCatalog>? {
         val record = runCatching(load).getOrNull() ?: return null
-        val catalog = runCatching { verifyVideoSourceCatalog(record.envelope, publicKey) }.getOrNull() ?: return null
+        val catalog = runCatching { verifyVideoSourceCatalog(record.envelope, publicKey, decodeBase64) }.getOrNull() ?: return null
         return record to catalog
     }
 }
