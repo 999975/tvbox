@@ -66,7 +66,13 @@ class VideoTogetherClient(
     private var activeRoomName: String? = null
     private var activePassword: String? = null
     private var hostMode: Boolean = false
+    @Volatile
     private var lastHostStateData: JsonObject? = null
+    @Volatile
+    private var lastMemberStateData: JsonObject? = null
+    @Volatile
+    private var lastRoomStateSentAtMs: Long = 0L
+    private var roomKeepAliveJob: Job? = null
     private var reconnectJob: Job? = null
     private var reconnectAttempt: Int = 0
 
@@ -147,6 +153,8 @@ class VideoTogetherClient(
             put("sendLocalTimestamp", localTimestampForState)
             put("m3u8Url", mediaUrl.takeIf { it.contains(".m3u8", ignoreCase = true) }.orEmpty())
         }
+        lastRoomStateSentAtMs = System.currentTimeMillis()
+        startRoomKeepAlive()
         connectSocket()
         room
     }
@@ -158,6 +166,9 @@ class VideoTogetherClient(
         activePassword = password
         hostMode = false
         closedByUser = false
+        lastMemberStateData = null
+        lastRoomStateSentAtMs = 0L
+        startRoomKeepAlive()
         connectSocket()
         // The join request is sent from onOpen, so reconnects follow the same path.
     }
@@ -192,6 +203,7 @@ class VideoTogetherClient(
             put("m3u8Url", m3u8Url)
         }
         lastHostStateData = data
+        lastRoomStateSentAtMs = System.currentTimeMillis()
         send("/room/update", data)
     }
 
@@ -201,21 +213,23 @@ class VideoTogetherClient(
         val password = activePassword ?: return
         if (hostMode) return
         val localTimestamp = nowSeconds()
-        send(
-            method = "/room/update_member",
-            data = buildJsonObject {
-                put("roomName", name)
-                put("password", password)
-                put("sendLocalTimestamp", localTimestamp)
-                put("userId", tempUserId)
-                put("isLoadding", isLoading)
-                put("currentUrl", mediaUrl)
-            },
-        )
+        val data = buildJsonObject {
+            put("roomName", name)
+            put("password", password)
+            put("sendLocalTimestamp", localTimestamp)
+            put("userId", tempUserId)
+            put("isLoadding", isLoading)
+            put("currentUrl", mediaUrl)
+        }
+        lastMemberStateData = data
+        lastRoomStateSentAtMs = System.currentTimeMillis()
+        send("/room/update_member", data)
     }
 
     fun leaveRoom() {
         closedByUser = true
+        roomKeepAliveJob?.cancel()
+        roomKeepAliveJob = null
         reconnectJob?.cancel()
         reconnectJob = null
         socket?.close(1000, "leave room")
@@ -223,9 +237,52 @@ class VideoTogetherClient(
         activeRoomName = null
         activePassword = null
         lastHostStateData = null
+        lastMemberStateData = null
+        lastRoomStateSentAtMs = 0L
         hostMode = false
         reconnectAttempt = 0
         _connection.value = VideoTogetherConnection.DISCONNECTED
+    }
+
+    /**
+     * Keeps the server-side room alive independently of the PlayerScreen lifecycle.
+     * While the player is visible its normal 1s/5s updates take precedence. Once the
+     * user returns to Home and those UI updates stop, this sends a low-frequency
+     * presence update; a host heartbeat marks playback paused at the last known position.
+     */
+    private fun startRoomKeepAlive() {
+        roomKeepAliveJob?.cancel()
+        roomKeepAliveJob = protocolScope.launch {
+            while (!closedByUser && !activeRoomName.isNullOrBlank()) {
+                delay(5_000)
+                if (closedByUser || activeRoomName.isNullOrBlank() || socket == null) continue
+                val nowMs = System.currentTimeMillis()
+                if (nowMs - lastRoomStateSentAtMs < 4_000L) continue
+                val now = nowSeconds()
+                if (hostMode) {
+                    val previous = lastHostStateData ?: continue
+                    val heartbeat = buildJsonObject {
+                        previous.forEach { (key, value) -> put(key, value) }
+                        put("paused", true)
+                        put("lastUpdateClientTime", now)
+                        put("sendLocalTimestamp", now)
+                    }
+                    lastHostStateData = heartbeat
+                    lastRoomStateSentAtMs = nowMs
+                    send("/room/update", heartbeat)
+                } else {
+                    val previous = lastMemberStateData ?: continue
+                    val heartbeat = buildJsonObject {
+                        previous.forEach { (key, value) -> put(key, value) }
+                        put("sendLocalTimestamp", now)
+                        put("isLoadding", false)
+                    }
+                    lastMemberStateData = heartbeat
+                    lastRoomStateSentAtMs = nowMs
+                    send("/room/update_member", heartbeat)
+                }
+            }
+        }
     }
 
     private fun connectSocket() {
