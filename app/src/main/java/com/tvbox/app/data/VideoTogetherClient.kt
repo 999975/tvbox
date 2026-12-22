@@ -72,6 +72,8 @@ class VideoTogetherClient(
     private var lastMemberStateData: JsonObject? = null
     @Volatile
     private var lastRoomStateSentAtMs: Long = 0L
+    @Volatile
+    private var serverTimeOffsetSeconds: Double = 0.0
     private var roomKeepAliveJob: Job? = null
     private var reconnectJob: Job? = null
     private var reconnectAttempt: Int = 0
@@ -133,6 +135,7 @@ class VideoTogetherClient(
         }
         val room = runCatching { json.decodeFromString<VideoTogetherRoom>(roomJson.toString()) }
             .getOrElse { throw IOException("无法解析房间信息", it) }
+        updateServerClock(room.timestamp)
 
         // Save the created room snapshot before opening the socket. If the socket
         // opens asynchronously (or the network is temporarily unavailable), onOpen
@@ -154,6 +157,10 @@ class VideoTogetherClient(
             put("m3u8Url", mediaUrl.takeIf { it.contains(".m3u8", ignoreCase = true) }.orEmpty())
         }
         lastRoomStateSentAtMs = System.currentTimeMillis()
+        // Refresh immediately with the calibrated server clock. This prevents a device
+        // whose system clock is skewed by several minutes from losing the room before
+        // the first periodic heartbeat runs.
+        lastHostStateData?.let(::refreshHostRoomOverHttp)
         startRoomKeepAlive()
         connectSocket()
         room
@@ -317,8 +324,15 @@ class VideoTogetherClient(
                 val root = runCatching { json.parseToJsonElement(body) as? JsonObject }.getOrNull()
                 val error = root?.get("errorMessage")?.toString()?.trim('"')
                 if (!error.isNullOrBlank()) throw IOException(error)
+                val serverTimestamp = root?.get("timestamp")?.toString()?.toDoubleOrNull()
+                if (serverTimestamp != null) updateServerClock(serverTimestamp)
+                android.util.Log.i(
+                    "VideoTogether",
+                    "host_room_keepalive_ok http=${response.code} client_time=${data["lastUpdateClientTime"]}",
+                )
             }
         }.onFailure {
+            android.util.Log.w("VideoTogether", "host_room_keepalive_failed", it)
             _events.tryEmit(VideoTogetherEvent.Failure(it.message ?: "房间保活请求失败"))
         }
     }
@@ -420,6 +434,7 @@ class VideoTogetherClient(
                 val room = runCatching {
                     json.decodeFromString<VideoTogetherRoom>(data.toString())
                 }.getOrNull() ?: return
+                updateServerClock(room.timestamp)
                 _events.tryEmit(VideoTogetherEvent.RoomUpdated(method, room))
             }
             "m3u8_req" -> {
@@ -467,7 +482,18 @@ class VideoTogetherClient(
         }
     }.getOrNull()
 
-    private fun nowSeconds(): Double = System.currentTimeMillis() / 1000.0
+    private fun updateServerClock(serverTimestamp: Double) {
+        if (serverTimestamp > 0.0) {
+            serverTimeOffsetSeconds = serverTimestamp - System.currentTimeMillis() / 1000.0
+            android.util.Log.i(
+                "VideoTogether",
+                "server_clock_synced offset_seconds=${"%.3f".format(java.util.Locale.US, serverTimeOffsetSeconds)}",
+            )
+        }
+    }
+
+    private fun nowSeconds(): Double =
+        System.currentTimeMillis() / 1000.0 + serverTimeOffsetSeconds
 
     companion object {
         const val DEFAULT_SERVER_BASE_URL = "https://vt.panghair.com:5000"
