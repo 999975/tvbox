@@ -17,15 +17,19 @@ import java.security.KeyFactory
 import java.security.PublicKey
 import java.security.Signature
 import java.security.spec.X509EncodedKeySpec
-import java.time.Instant
-import java.time.ZoneId
-import java.util.Base64
+import android.util.Base64
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 import java.util.concurrent.TimeUnit
 
 private const val CATALOG_URL = "http://120.46.147.127/tvbox/sources.json"
 private const val MAX_RESPONSE_BYTES = 128 * 1024L
 private const val RETRY_DELAY_MS = 15 * 60_000L
-private val catalogZone = ZoneId.of("Asia/Shanghai")
+private fun catalogDay(nowMs: Long): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
+    timeZone = TimeZone.getTimeZone("Asia/Shanghai")
+}.format(Date(nowMs))
 private val catalogJson = Json { ignoreUnknownKeys = true }
 private val sourceIdPattern = Regex("[a-z0-9_-]{1,48}")
 
@@ -61,8 +65,8 @@ internal data class CachedVideoSources(
 internal fun verifyVideoSourceCatalog(envelope: String, publicKey: PublicKey): VideoSourceCatalog {
     require(envelope.length <= MAX_RESPONSE_BYTES)
     val signed = catalogJson.decodeFromString<SignedCatalog>(envelope)
-    val payload = Base64.getDecoder().decode(signed.payload)
-    val signature = Base64.getDecoder().decode(signed.signature)
+    val payload = Base64.decode(signed.payload, Base64.NO_WRAP)
+    val signature = Base64.decode(signed.signature, Base64.NO_WRAP)
     val verifier = Signature.getInstance("SHA256withRSA")
     verifier.initVerify(publicKey)
     verifier.update(payload)
@@ -99,7 +103,7 @@ internal class DefaultVideoSourceCatalogRepository(
         mutex.withLock {
             val cached = readVerified()
             val now = nowMs()
-            val day = Instant.ofEpochMilli(now).atZone(catalogZone).toLocalDate().toString()
+            val day = catalogDay(now)
             if (cached?.first?.checkedDay == day) return@withLock null
             if (lastAttemptMs?.let { now - it in 0 until RETRY_DELAY_MS } == true) return@withLock null
             lastAttemptMs = now
@@ -137,7 +141,7 @@ internal class DefaultVideoSourceCatalogRepository(
 internal fun videoSourceCatalogRepository(context: Context): VideoSourceCatalogRepository {
     val preferences = context.applicationContext.getSharedPreferences("video_source_catalog", Context.MODE_PRIVATE)
     val key = KeyFactory.getInstance("RSA").generatePublic(
-        X509EncodedKeySpec(Base64.getDecoder().decode(CATALOG_PUBLIC_KEY)),
+        X509EncodedKeySpec(Base64.decode(CATALOG_PUBLIC_KEY, Base64.NO_WRAP)),
     )
     val client = OkHttpClient.Builder()
         .callTimeout(6, TimeUnit.SECONDS)
