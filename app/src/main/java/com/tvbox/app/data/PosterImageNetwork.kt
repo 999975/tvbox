@@ -116,7 +116,7 @@ internal object PosterImageNetwork {
         var depth = 0
         val parts = mutableListOf<String>()
         while (current != null && depth < 6) {
-            val message = current.message?.replace('\\n', ' ')?.take(180).orEmpty()
+            val message = current.message?.replace('\n', ' ')?.take(180).orEmpty()
             parts += current.javaClass.simpleName + if (message.isNotBlank()) ": $message" else ""
             current = current.cause
             depth++
