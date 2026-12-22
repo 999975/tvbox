@@ -18,6 +18,7 @@ import com.tvbox.app.data.LOCAL_TV_SOURCE_PATH_HINT
 import com.tvbox.app.data.LocalTvPathPermissionRequired
 import com.tvbox.app.data.normalizeLocalTvSourcePath
 import com.tvbox.app.data.MovieRepository
+import com.tvbox.app.data.VideoTogetherClient
 import com.tvbox.app.data.VideoSourceCatalogRepository
 import com.tvbox.app.data.MovieDetailUpdate
 import com.tvbox.app.data.PlaybackHealthRepository
@@ -349,6 +350,7 @@ class TvBoxViewModel(
     private var phoneSearchStartJob: Job? = null
     private var phoneSearchGeneration = 0L
     private val playbackAgent = PlaybackAgent()
+    val videoTogetherClient = VideoTogetherClient()
 
     init {
         restorePendingUpdateDownload()
@@ -3296,6 +3298,7 @@ class TvBoxViewModel(
     }
 
     override fun onCleared() {
+        videoTogetherClient.leaveRoom()
         closePhoneSearchDialog()
         activeAiConfigServer?.stop()
         activeAiConfigServer = null
