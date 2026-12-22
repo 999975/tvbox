@@ -22,6 +22,9 @@ internal object PosterImageNetwork {
     private const val BROWSER_USER_AGENT =
         "Mozilla/5.0 (Linux; Android 7.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
 
+    lateinit var imageLoader: ImageLoader
+        private set
+
     fun install(context: Context) {
         val fallbackClient = buildLegacyCertificateFallbackClient()
         val imageClient = OkHttpClient.Builder()
@@ -48,11 +51,10 @@ internal object PosterImageNetwork {
             }
             .build()
 
-        Coil.setImageLoader(
-            ImageLoader.Builder(context.applicationContext)
-                .okHttpClient { imageClient }
-                .build(),
-        )
+        imageLoader = ImageLoader.Builder(context.applicationContext)
+            .okHttpClient { imageClient }
+            .build()
+        Coil.setImageLoader(imageLoader)
     }
 
     private fun buildLegacyCertificateFallbackClient(): OkHttpClient {
