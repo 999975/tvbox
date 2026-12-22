@@ -54,16 +54,13 @@ internal object PosterImageNetwork {
                 try {
                     chain.proceed(compatibleRequest)
                 } catch (firstError: IOException) {
-                    if (!isConnectionReset(firstError)) {
-                        throw firstError
-                    }
+                    if (!isConnectionReset(firstError)) throw firstError
                     android.util.Log.w(
                         "TVBoxImage",
                         "poster_connection_reset_retry host=$host ${describeFailure(firstError)}",
                         firstError,
                     )
                     try {
-                        // Retry once with a fresh connection; poster-only TrustAll remains scoped.
                         posterClient.newCall(compatibleRequest).execute()
                     } catch (retryError: IOException) {
                         val combined = IOException(
@@ -96,15 +93,8 @@ internal object PosterImageNetwork {
 
     private fun posterTrustAllManager(): X509TrustManager = object : X509TrustManager {
         override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
-        override fun checkClientTrusted(
-            chain: Array<out X509Certificate>?,
-            authType: String?,
-        ) = Unit
-
-        override fun checkServerTrusted(
-            chain: Array<out X509Certificate>?,
-            authType: String?,
-        ) = Unit
+        override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) = Unit
+        override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) = Unit
     }
 
     private fun isConnectionReset(error: Throwable): Boolean {
@@ -131,7 +121,7 @@ internal object PosterImageNetwork {
         var depth = 0
         val parts = mutableListOf<String>()
         while (current != null && depth < 6) {
-            val message = current.message?.replace('\\n', ' ')?.take(180).orEmpty()
+            val message = current.message?.replace("\\n", " ")?.take(180).orEmpty()
             parts += current.javaClass.simpleName + if (message.isNotBlank()) ": $message" else ""
             current = current.cause
             depth++
