@@ -2618,6 +2618,7 @@ class TvBoxViewModel(
         }
         val handled = when (current.screen) {
             TvScreen.Player -> {
+                videoTogetherClient.preserveRoomAfterPlayerExit()
                 stopHistoryRecovery()
                 _state.update {
                     it.copy(
