@@ -4,6 +4,7 @@ import android.content.Context
 import coil.Coil
 import coil.ImageLoader
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import org.conscrypt.Conscrypt
 import java.io.IOException
 import java.security.SecureRandom
@@ -28,10 +29,14 @@ internal object PosterImageNetwork {
 
     fun install(context: Context) {
         val tlsContext = createConscryptTlsContext()
+        // Some legacy image hosts or intermediaries reset connections during HTTP/2
+        // negotiation. Keep this compatibility setting scoped to poster traffic.
         val strictClient = OkHttpClient.Builder()
+            .protocols(listOf(Protocol.HTTP_1_1))
             .sslSocketFactory(tlsContext.socketFactory, platformTrustManager())
             .build()
         val fallbackClient = OkHttpClient.Builder()
+            .protocols(listOf(Protocol.HTTP_1_1))
             .sslSocketFactory(createConscryptFallbackContext().socketFactory, fallbackTrustManager())
             .build()
 
@@ -59,7 +64,7 @@ internal object PosterImageNetwork {
                         val first = describeFailure(firstError)
                         val retry = describeFailure(retryError)
                         val combined = IOException(
-                            "首次TLS握手失败：$first\n兼容重试失败：$retry",
+                            "首次TLS握手失败：$first\\n兼容重试失败：$retry",
                             retryError,
                         )
                         combined.addSuppressed(firstError)
@@ -111,7 +116,7 @@ internal object PosterImageNetwork {
         var depth = 0
         val parts = mutableListOf<String>()
         while (current != null && depth < 6) {
-            val message = current.message?.replace('\n', ' ')?.take(180).orEmpty()
+            val message = current.message?.replace('\\n', ' ')?.take(180).orEmpty()
             parts += current.javaClass.simpleName + if (message.isNotBlank()) ": $message" else ""
             current = current.cause
             depth++
