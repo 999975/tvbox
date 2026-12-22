@@ -4,6 +4,7 @@ import android.content.Context
 import coil.Coil
 import coil.ImageLoader
 import okhttp3.OkHttpClient
+import java.io.IOException
 import java.security.SecureRandom
 import java.security.cert.X509Certificate
 import javax.net.ssl.SSLContext
@@ -17,8 +18,6 @@ import javax.net.ssl.X509TrustManager
 internal object PosterImageNetwork {
     private const val JYFT_HOST = "static.jyft.tv"
     private const val JYFT_REFERER = "https://jyft.tv/"
-    private const val HIMAgE_HOST = "himage.com"
-    private const val FEILIAC_HOST = "web.feiliac.vip"
     private const val BROWSER_USER_AGENT =
         "Mozilla/5.0 (Linux; Android 7.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
 
@@ -41,12 +40,30 @@ internal object PosterImageNetwork {
                 val compatibleRequest = requestBuilder.build()
                 try {
                     chain.proceed(compatibleRequest)
-                } catch (error: SSLHandshakeException) {
-                    // Retry only poster-image requests after a certificate-chain failure.
-                    // This client is installed exclusively in Coil; video, API and room
-                    // traffic use separate clients. Hostname verification remains enabled.
-                    android.util.Log.w("TVBoxImage", "Poster TLS chain validation failed; retrying image host $host with compatibility trust", error)
-                    fallbackClient.newCall(compatibleRequest).execute()
+                } catch (firstError: SSLHandshakeException) {
+                    // Retry only poster-image requests. Video, API and room clients are separate.
+                    android.util.Log.e(
+                        "TVBoxImage",
+                        "poster_tls_first_failed host=$host ${describeFailure(firstError)}",
+                        firstError,
+                    )
+                    try {
+                        fallbackClient.newCall(compatibleRequest).execute()
+                    } catch (retryError: Exception) {
+                        val first = describeFailure(firstError)
+                        val retry = describeFailure(retryError)
+                        val combined = IOException(
+                            "首次TLS握手失败：$first\\n兼容重试失败：$retry",
+                            retryError,
+                        )
+                        combined.addSuppressed(firstError)
+                        android.util.Log.e(
+                            "TVBoxImage",
+                            "poster_tls_retry_failed host=$host first=[$first] retry=[$retry]",
+                            combined,
+                        )
+                        throw combined
+                    }
                 }
             }
             .build()
@@ -55,6 +72,20 @@ internal object PosterImageNetwork {
             .okHttpClient { imageClient }
             .build()
         Coil.setImageLoader(imageLoader)
+    }
+
+
+    private fun describeFailure(error: Throwable): String {
+        var current: Throwable? = error
+        var depth = 0
+        val parts = mutableListOf<String>()
+        while (current != null && depth < 6) {
+            val message = current.message?.replace('\\n', ' ')?.take(180).orEmpty()
+            parts += current.javaClass.simpleName + if (message.isNotBlank()) ": $message" else ""
+            current = current.cause
+            depth++
+        }
+        return parts.joinToString(" <- ")
     }
 
     private fun buildLegacyCertificateFallbackClient(): OkHttpClient {
