@@ -710,6 +710,7 @@ fun PosterImage(movie: Movie, modifier: Modifier = Modifier) {
         if (movie.posterUrl.isNotBlank()) {
             AsyncImage(
                 model = rememberDoubanPosterRequest(movie.posterUrl),
+                imageLoader = PosterImageNetwork.imageLoader,
                 contentDescription = movie.name,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
