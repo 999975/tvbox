@@ -19,6 +19,7 @@ internal fun VideoTogetherDialog(
     password: String,
     connected: Boolean,
     status: String,
+    memberCount: Int,
     onRoomNameChange: (String) -> Unit,
     onPasswordChange: (String) -> Unit,
     onCreate: () -> Unit,
@@ -32,6 +33,9 @@ internal fun VideoTogetherDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(status)
+                if (connected) {
+                    Text("当前房间人数：${memberCount.coerceAtLeast(0)} 人")
+                }
                 OutlinedTextField(
                     value = roomName,
                     onValueChange = onRoomNameChange,
