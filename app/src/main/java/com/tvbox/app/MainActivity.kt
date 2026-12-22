@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.ClipData
 import android.util.Log
 import android.content.pm.PackageManager
+import android.content.pm.ActivityInfo
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -19,6 +20,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.SideEffect
 import androidx.activity.viewModels
 import androidx.core.content.FileProvider
 import androidx.core.content.ContextCompat
@@ -107,6 +109,11 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             val state = viewModel.state.collectAsStateWithLifecycle().value
+            SideEffect {
+                if (state.screen == TvScreen.Home || state.screen == TvScreen.Detail) {
+                    requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                }
+            }
             TVBoxTheme(
                 theme = state.appSettings.theme,
                 fontScale = state.appSettings.fontScale,
