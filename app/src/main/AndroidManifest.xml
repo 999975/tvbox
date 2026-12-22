@@ -24,6 +24,7 @@
         android:required="false" />
 
     <application
+        android:name=".TVBoxApplication"
         android:allowBackup="false"
         android:banner="@drawable/app_banner"
         android:icon="@mipmap/ic_launcher"
