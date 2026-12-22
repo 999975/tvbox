@@ -113,6 +113,7 @@ class VideoSourceCatalogRepositoryTest {
                 responses.removeFirstOrNull() ?: throw IOException("Controlled network failure")
             },
             publicKey = keys.public,
+            decodeBase64 = { Base64.getDecoder().decode(it) },
             nowMs = { now },
         )
         fun nextDay() {
