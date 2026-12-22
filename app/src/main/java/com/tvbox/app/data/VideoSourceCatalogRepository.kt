@@ -121,7 +121,7 @@ internal class DefaultVideoSourceCatalogRepository(
             }
             val envelope = result.envelope?.takeIf { result.status == 200 }
                 ?: throw IOException("Video source catalog HTTP ${result.status}")
-            val catalog = verifyVideoSourceCatalog(envelope, publicKey)
+            val catalog = verifyVideoSourceCatalog(envelope, publicKey, decodeBase64)
             val previous = cached?.second
             require(previous == null || catalog.revision > previous.revision || catalog == previous) {
                 "Rejected older or conflicting video source catalog revision"
