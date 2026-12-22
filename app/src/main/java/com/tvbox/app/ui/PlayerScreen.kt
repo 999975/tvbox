@@ -616,7 +616,9 @@ fun PlayerScreen(
             activity?.requestedOrientation = if (isTelevision) {
                 ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
             } else {
-                ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                // The manifest defaults the Activity to portrait. UNSPECIFIED would
+                // restore that fixed manifest value instead of following device rotation.
+                ActivityInfo.SCREEN_ORIENTATION_SENSOR
             }
         }
     }
