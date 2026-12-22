@@ -147,18 +147,25 @@ fun PlayerScreen(
     val togetherPreferences = remember(context) {
         context.getSharedPreferences("videotogether_preferences", Context.MODE_PRIVATE)
     }
-    var togetherDialogVisible by remember { mutableStateOf(false) }
-    var togetherRoomName by remember(movie.id) {
-        mutableStateOf(togetherPreferences.getString("room_name", movie.name.take(40)) ?: movie.name.take(40))
+    var togetherDialogVisible by actions.togetherDialogVisible
+    var togetherRoomName by actions.togetherRoomName
+    var togetherPassword by actions.togetherPassword
+    var togetherHost by actions.togetherHost
+    var togetherRoomJoined by actions.togetherRoomJoined
+    var togetherStatus by actions.togetherStatus
+    var togetherServerOffsetSeconds by actions.togetherServerOffsetSeconds
+    var togetherLatestRoom by actions.togetherLatestRoom
+    LaunchedEffect(movie.id) {
+        if (actions.togetherRoomMovieId.value != movie.id) {
+            actions.togetherRoomMovieId.value = movie.id
+            if (!togetherRoomJoined) {
+                togetherRoomName = togetherPreferences.getString("room_name", movie.name.take(40)) ?: movie.name.take(40)
+            }
+        }
+        if (togetherPassword.isEmpty()) {
+            togetherPassword = togetherPreferences.getString("room_password", "").orEmpty()
+        }
     }
-    var togetherPassword by remember {
-        mutableStateOf(togetherPreferences.getString("room_password", "").orEmpty())
-    }
-    var togetherHost by remember { mutableStateOf(false) }
-    var togetherRoomJoined by remember { mutableStateOf(false) }
-    var togetherStatus by remember { mutableStateOf("创建房间或输入房间名称加入") }
-    var togetherServerOffsetSeconds by remember { mutableStateOf(0.0) }
-    var togetherLatestRoom by remember { mutableStateOf<VideoTogetherRoom?>(null) }
     LaunchedEffect(togetherClient) {
         togetherClient.events.collect { event ->
             when (event) {
