@@ -2,6 +2,7 @@
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.compose.runtime.mutableStateOf
 import com.tvbox.app.data.AppSettingsRepository
 import com.tvbox.app.BuildConfig
 import com.tvbox.app.data.AiRecommendationRepository
@@ -19,6 +20,8 @@ import com.tvbox.app.data.LocalTvPathPermissionRequired
 import com.tvbox.app.data.normalizeLocalTvSourcePath
 import com.tvbox.app.data.MovieRepository
 import com.tvbox.app.data.VideoTogetherClient
+import com.tvbox.app.data.VideoTogetherEvent
+import com.tvbox.app.data.VideoTogetherRoom
 import com.tvbox.app.data.VideoSourceCatalogRepository
 import com.tvbox.app.data.MovieDetailUpdate
 import com.tvbox.app.data.PlaybackHealthRepository
@@ -352,7 +355,50 @@ class TvBoxViewModel(
     private val playbackAgent = PlaybackAgent()
     val videoTogetherClient = VideoTogetherClient()
 
+    // Keep together-room UI/session state with the Activity ViewModel, not PlayerScreen.
+    // Returning to the detail page must not reset the in-app room session.
+    val togetherDialogVisible = mutableStateOf(false)
+    val togetherRoomName = mutableStateOf("")
+    val togetherPassword = mutableStateOf("")
+    val togetherHost = mutableStateOf(false)
+    val togetherRoomJoined = mutableStateOf(false)
+    val togetherStatus = mutableStateOf("创建房间或输入房间名称加入")
+    val togetherServerOffsetSeconds = mutableStateOf(0.0)
+    val togetherLatestRoom = mutableStateOf<VideoTogetherRoom?>(null)
+    val togetherRoomMovieId = mutableStateOf<String?>(null)
+
     init {
+        viewModelScope.launch {
+            videoTogetherClient.events.collect { event ->
+                when (event) {
+                    com.tvbox.app.data.VideoTogetherEvent.Connected -> {
+                        togetherStatus.value = if (togetherRoomJoined.value) {
+                            "连接已恢复，正在恢复房间状态"
+                        } else {
+                            "已连接一起看服务器，等待房间状态"
+                        }
+                    }
+                    is com.tvbox.app.data.VideoTogetherEvent.Failure -> {
+                        togetherStatus.value = "连接中断，正在自动恢复：${event.message}"
+                    }
+                    is com.tvbox.app.data.VideoTogetherEvent.RoomUpdated -> {
+                        val room = event.room
+                        if (event.method == "/room/join" || event.method == "/room/update" || event.method == "/room/update_member") {
+                            togetherLatestRoom.value = room
+                        }
+                        if (room.timestamp > 0.0) {
+                            togetherServerOffsetSeconds.value = room.timestamp - System.currentTimeMillis() / 1000.0
+                        }
+                        if (event.method == "/room/join") {
+                            togetherRoomJoined.value = true
+                            togetherStatus.value = "已加入房间：${room.name}"
+                        }
+                    }
+                    is com.tvbox.app.data.VideoTogetherEvent.TimestampReply -> Unit
+                    is com.tvbox.app.data.VideoTogetherEvent.OtherMessage -> Unit
+                }
+            }
+        }
         restorePendingUpdateDownload()
         val defaultApiLineId = repository.apiLines.firstOrNull()?.id.orEmpty()
         _state.update {
