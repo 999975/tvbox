@@ -264,6 +264,10 @@ class VideoTogetherClient(
                 delay(15_000)
                 if (closedByUser || activeRoomName.isNullOrBlank()) continue
                 val nowMs = System.currentTimeMillis()
+                android.util.Log.i(
+                    "VideoTogether",
+                    "room_keepalive_tick host=$hostMode state_age_ms=${nowMs - lastRoomStateSentAtMs} host_state=${lastHostStateData != null} member_state=${lastMemberStateData != null}",
+                )
                 // PlayerScreen sends host state every second. Once it is no longer visible,
                 // refresh the room directly through the official HTTP endpoint as well as WS.
                 // The official server expires rooms from lastUpdateClientTime (3 minute TTL),
@@ -271,7 +275,10 @@ class VideoTogetherClient(
                 if (nowMs - lastRoomStateSentAtMs < 4_000L) continue
                 val now = nowSeconds()
                 if (hostMode) {
-                    val previous = lastHostStateData ?: continue
+                    val previous = lastHostStateData ?: run {
+                        android.util.Log.e("VideoTogether", "host_room_keepalive_skipped reason=missing_host_state")
+                        continue
+                    }
                     val heartbeat = buildJsonObject {
                         previous.forEach { (key, value) -> put(key, value) }
                         put("paused", true)
@@ -320,15 +327,22 @@ class VideoTogetherClient(
         runCatching {
             httpClient.newCall(Request.Builder().url(urlBuilder.build()).get().build()).execute().use { response ->
                 val body = response.body?.string().orEmpty()
-                if (!response.isSuccessful) throw IOException("房间保活失败：HTTP ${response.code}")
+                if (!response.isSuccessful) {
+                    throw IOException("房间保活失败：HTTP ${response.code} ${body.take(240)}")
+                }
                 val root = runCatching { json.parseToJsonElement(body) as? JsonObject }.getOrNull()
-                val error = root?.get("errorMessage")?.toString()?.trim('"')
-                if (!error.isNullOrBlank()) throw IOException(error)
-                val serverTimestamp = root?.get("timestamp")?.toString()?.toDoubleOrNull()
-                if (serverTimestamp != null) updateServerClock(serverTimestamp)
+                    ?: throw IOException("房间保活响应格式错误：${body.take(240)}")
+                val error = root["errorMessage"]?.toString()?.trim('"')
+                if (!error.isNullOrBlank()) throw IOException("服务器拒绝房间保活：$error")
+                val serverTimestamp = root["timestamp"]?.toString()?.toDoubleOrNull()
+                if (serverTimestamp != null) {
+                    updateServerClock(serverTimestamp)
+                } else {
+                    android.util.Log.w("VideoTogether", "host_room_keepalive_response_missing_timestamp")
+                }
                 android.util.Log.i(
                     "VideoTogether",
-                    "host_room_keepalive_ok http=${response.code} client_time=${data["lastUpdateClientTime"]}",
+                    "host_room_keepalive_ok http=${response.code} client_time=${data["lastUpdateClientTime"]} server_time=$serverTimestamp",
                 )
             }
         }.onFailure {
