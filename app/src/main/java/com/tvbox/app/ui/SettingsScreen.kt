@@ -41,6 +41,7 @@ import com.tvbox.app.domain.TvFontScale
 import com.tvbox.app.domain.TvTheme
 import com.tvbox.app.domain.VideoDecoderMode
 import com.tvbox.app.ui.components.PageSurface
+import kotlinx.coroutines.launch
 
 private const val OPEN_SOURCE_PROJECT_URL = "https://github.com/ZxxXinI/tvbox"
 
