@@ -616,7 +616,7 @@ fun PlayerScreen(
             activity?.requestedOrientation = if (isTelevision) {
                 ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
             } else {
-                ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             }
         }
     }
