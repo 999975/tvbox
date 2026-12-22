@@ -79,14 +79,16 @@ class VideoTogetherClient(
 
     /** Logs room ownership and background task state without changing the room session. */
     fun logLifecycleCheckpoint(stage: String) {
-        android.util.Log.w(
-            "VideoTogether",
-            "room_lifecycle_checkpoint stage=$stage client_id=${System.identityHashCode(this)} " +
-                "room_active=${!activeRoomName.isNullOrBlank()} host=$hostMode " +
-                "keepalive_active=${roomKeepAliveJob?.isActive == true} " +
-                "reconnect_active=${reconnectJob?.isActive == true} socket_active=${socket != null} " +
-                "closed_by_user=$closedByUser connection=${_connection.value}",
-        )
+        runCatching {
+            android.util.Log.w(
+                "VideoTogether",
+                "room_lifecycle_checkpoint stage=$stage client_id=${System.identityHashCode(this)} " +
+                    "room_active=${!activeRoomName.isNullOrBlank()} host=$hostMode " +
+                    "keepalive_active=${roomKeepAliveJob?.isActive == true} " +
+                    "reconnect_active=${reconnectJob?.isActive == true} socket_active=${socket != null} " +
+                    "closed_by_user=$closedByUser connection=${_connection.value}",
+            )
+        }
     }
     private var reconnectJob: Job? = null
     private var reconnectAttempt: Int = 0
@@ -247,11 +249,13 @@ class VideoTogetherClient(
     }
 
     fun leaveRoom() {
-        android.util.Log.w(
-            "VideoTogether",
-            "leave_room invoked host=$hostMode room_active=${!activeRoomName.isNullOrBlank()}",
-            Throwable("leaveRoom caller"),
-        )
+        runCatching {
+            android.util.Log.w(
+                "VideoTogether",
+                "leave_room invoked host=$hostMode room_active=${!activeRoomName.isNullOrBlank()}",
+                Throwable("leaveRoom caller"),
+            )
+        }
         closedByUser = true
         roomKeepAliveJob?.cancel()
         roomKeepAliveJob = null
