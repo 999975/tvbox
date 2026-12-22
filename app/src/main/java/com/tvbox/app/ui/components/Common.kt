@@ -429,6 +429,14 @@ fun MoviePosterCard(
                     contentDescription = movie.name,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
+                onError = { state ->
+                    val host = runCatching { Uri.parse(movie.posterUrl).host }.getOrNull() ?: "unknown"
+                    android.util.Log.e(
+                        "TVBoxImage",
+                        "poster_load_failed host=$host error=${state.result.throwable.javaClass.name}: ${state.result.throwable.message}",
+                        state.result.throwable,
+                    )
+                },
                 )
             } else {
                 Text(
@@ -687,6 +695,14 @@ fun PosterImage(movie: Movie, modifier: Modifier = Modifier) {
                 contentDescription = movie.name,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
+            onError = { state ->
+                val host = runCatching { Uri.parse(movie.posterUrl).host }.getOrNull() ?: "unknown"
+                android.util.Log.e(
+                    "TVBoxImage",
+                    "poster_load_failed host=$host error=${state.result.throwable.javaClass.name}: ${state.result.throwable.message}",
+                    state.result.throwable,
+                )
+            },
             )
         } else {
             Text("无海报", color = MaterialTheme.colorScheme.onSurfaceVariant)
