@@ -4,6 +4,7 @@ import android.content.Context
 import coil.Coil
 import coil.ImageLoader
 import okhttp3.OkHttpClient
+import org.conscrypt.Conscrypt
 import java.io.IOException
 import java.security.SecureRandom
 import java.security.cert.X509Certificate
@@ -13,7 +14,8 @@ import javax.net.ssl.TrustManager
 import javax.net.ssl.X509TrustManager
 
 /**
- * Network compatibility for poster downloads only. Video, API and room clients are untouched.
+ * Uses a modern, image-only TLS provider for legacy Android devices.
+ * Video, API and VideoTogether clients keep their existing platform TLS configuration.
  */
 internal object PosterImageNetwork {
     private const val JYFT_HOST = "static.jyft.tv"
@@ -25,23 +27,27 @@ internal object PosterImageNetwork {
         private set
 
     fun install(context: Context) {
-        val fallbackClient = buildLegacyCertificateFallbackClient()
-        val imageClient = OkHttpClient.Builder()
+        val tlsContext = createConscryptTlsContext()
+        val strictClient = OkHttpClient.Builder()
+            .sslSocketFactory(tlsContext.socketFactory, platformTrustManager())
+            .build()
+        val fallbackClient = OkHttpClient.Builder()
+            .sslSocketFactory(createConscryptFallbackContext().socketFactory, fallbackTrustManager())
+            .build()
+
+        val imageClient = strictClient.newBuilder()
             .addInterceptor { chain ->
                 val request = chain.request()
                 val host = request.url.host.lowercase()
                 val requestBuilder = request.newBuilder()
                     .header("User-Agent", BROWSER_USER_AGENT)
-
                 if (host == JYFT_HOST || host.endsWith(".$JYFT_HOST")) {
                     requestBuilder.header("Referer", JYFT_REFERER)
                 }
-
                 val compatibleRequest = requestBuilder.build()
                 try {
                     chain.proceed(compatibleRequest)
                 } catch (firstError: SSLHandshakeException) {
-                    // Retry only poster-image requests. Video, API and room clients are separate.
                     android.util.Log.e(
                         "TVBoxImage",
                         "poster_tls_first_failed host=$host ${describeFailure(firstError)}",
@@ -74,6 +80,31 @@ internal object PosterImageNetwork {
         Coil.setImageLoader(imageLoader)
     }
 
+    private fun createConscryptTlsContext(): SSLContext {
+        val context = SSLContext.getInstance("TLS", Conscrypt.newProvider())
+        context.init(null, null, SecureRandom())
+        return context
+    }
+
+    private fun createConscryptFallbackContext(): SSLContext {
+        val context = SSLContext.getInstance("TLS", Conscrypt.newProvider())
+        context.init(null, arrayOf<TrustManager>(fallbackTrustManager()), SecureRandom())
+        return context
+    }
+
+    private fun platformTrustManager(): X509TrustManager {
+        val factory = javax.net.ssl.TrustManagerFactory.getInstance(
+            javax.net.ssl.TrustManagerFactory.getDefaultAlgorithm(),
+        )
+        factory.init(null as java.security.KeyStore?)
+        return factory.trustManagers.filterIsInstance<X509TrustManager>().first()
+    }
+
+    private fun fallbackTrustManager(): X509TrustManager = object : X509TrustManager {
+        override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+        override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) = Unit
+        override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) = Unit
+    }
 
     private fun describeFailure(error: Throwable): String {
         var current: Throwable? = error
@@ -86,19 +117,5 @@ internal object PosterImageNetwork {
             depth++
         }
         return parts.joinToString(" <- ")
-    }
-
-    private fun buildLegacyCertificateFallbackClient(): OkHttpClient {
-        val trustManager = object : X509TrustManager {
-            override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
-            override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) = Unit
-            override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) = Unit
-        }
-        val sslContext = SSLContext.getInstance("TLS")
-        sslContext.init(null, arrayOf<TrustManager>(trustManager), SecureRandom())
-        return OkHttpClient.Builder()
-            .sslSocketFactory(sslContext.socketFactory, trustManager)
-            // Keep the platform's default hostname verification.
-            .build()
     }
 }
