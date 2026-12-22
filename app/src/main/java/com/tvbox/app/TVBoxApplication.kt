@@ -3,6 +3,7 @@ package com.tvbox.app
 import android.app.Application
 import android.content.Context
 import android.util.Log
+import com.tvbox.app.data.PosterImageNetwork
 import java.io.File
 import java.io.PrintWriter
 import java.io.StringWriter
@@ -17,6 +18,7 @@ class TVBoxApplication : Application() {
     override fun onCreate() {
         writeStartupStage(this, "Application.onCreate entered")
         super.onCreate()
+        PosterImageNetwork.install(this)
         writeStartupStage(this, "Application.onCreate completed")
     }
 
