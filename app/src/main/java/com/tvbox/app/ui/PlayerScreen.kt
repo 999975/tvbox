@@ -142,7 +142,6 @@ fun PlayerScreen(
     }
     val session = rememberPlaybackSession()
     val togetherClient = actions.videoTogetherClient
-    val togetherScope = rememberCoroutineScope()
     val togetherConnection by togetherClient.connection.collectAsState()
     val togetherPreferences = remember(context) {
         context.getSharedPreferences("videotogether_preferences", Context.MODE_PRIVATE)
@@ -1172,30 +1171,16 @@ fun PlayerScreen(
                     togetherPreferences.edit().putString("room_password", it).apply()
                 },
                 onCreate = {
-                    val roomName = togetherRoomName.trim()
-                    togetherHost = true
-                    togetherStatus = "正在创建房间…"
-                    togetherScope.launch {
-                        try {
-                            val createdRoom = togetherClient.createRoom(
-                                name = roomName,
-                                password = togetherPassword,
-                                mediaUrl = player.currentMediaItem?.localConfiguration?.uri?.toString() ?: episode.url,
-                                title = movie.name,
-                                currentTimeSeconds = player.currentPosition.coerceAtLeast(0L) / 1000.0,
-                                durationSeconds = player.duration.takeIf { it > 0L }?.div(1000.0) ?: 0.0,
-                                paused = !player.playWhenReady,
-                                playbackRate = player.playbackParameters.speed.toDouble(),
-                            )
-                            togetherLatestRoom = createdRoom
-                            togetherRoomJoined = true
-                            togetherStatus = "房间已创建：$roomName"
-                            togetherDialogVisible = false
-                        } catch (error: Exception) {
-                            togetherHost = false
-                            togetherStatus = "创建失败：${error.message ?: "未知错误"}"
-                        }
-                    }
+                    actions.createTogetherRoom(
+                        name = togetherRoomName,
+                        password = togetherPassword,
+                        mediaUrl = player.currentMediaItem?.localConfiguration?.uri?.toString() ?: episode.url,
+                        title = movie.name,
+                        currentTimeSeconds = player.currentPosition.coerceAtLeast(0L) / 1000.0,
+                        durationSeconds = player.duration.takeIf { it > 0L }?.div(1000.0) ?: 0.0,
+                        paused = !player.playWhenReady,
+                        playbackRate = player.playbackParameters.speed.toDouble(),
+                    )
                 },
                 onJoin = {
                     togetherHost = false
