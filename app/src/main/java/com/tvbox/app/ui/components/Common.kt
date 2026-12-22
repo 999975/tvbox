@@ -56,6 +56,7 @@ import coil.request.ImageRequest
 import com.tvbox.app.R
 import com.tvbox.app.data.DOUBAN_REFERER
 import com.tvbox.app.data.DOUBAN_USER_AGENT
+import com.tvbox.app.data.PosterImageNetwork
 import com.tvbox.app.domain.DoubanHotItem
 import com.tvbox.app.domain.Movie
 import com.tvbox.app.domain.WatchHistoryItem
@@ -427,6 +428,7 @@ fun MoviePosterCard(
             if (movie.posterUrl.isNotBlank()) {
                 AsyncImage(
                     model = rememberDoubanPosterRequest(movie.posterUrl),
+                    imageLoader = PosterImageNetwork.imageLoader,
                     contentDescription = movie.name,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
@@ -549,6 +551,7 @@ fun DoubanHotPosterCard(
             if (!posterFailed) {
                 AsyncImage(
                     model = imageRequest,
+                    imageLoader = PosterImageNetwork.imageLoader,
                     contentDescription = item.title,
                     contentScale = ContentScale.Crop,
                     onError = { posterFailed = true },
@@ -642,6 +645,7 @@ fun HistoryItemCard(
             if (item.posterUrl.isNotBlank()) {
                 AsyncImage(
                     model = item.posterUrl,
+                    imageLoader = PosterImageNetwork.imageLoader,
                     contentDescription = item.movieName,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
