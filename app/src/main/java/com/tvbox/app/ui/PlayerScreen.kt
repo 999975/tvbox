@@ -176,7 +176,7 @@ fun PlayerScreen(
                 }
                 is VideoTogetherEvent.RoomUpdated -> {
                     val room = event.room
-                    if (event.method == "/room/join" || event.method == "/room/update") {
+                    if (event.method == "/room/join" || event.method == "/room/update" || event.method == "/room/update_member") {
                         togetherLatestRoom = room
                     }
                     if (room.timestamp > 0.0) {
@@ -1157,6 +1157,7 @@ fun PlayerScreen(
                 password = togetherPassword,
                 connected = togetherRoomJoined,
                 status = togetherStatus,
+                memberCount = togetherLatestRoom?.memberCount ?: 0,
                 onRoomNameChange = {
                     togetherRoomName = it
                     togetherPreferences.edit().putString("room_name", it).apply()
@@ -1171,7 +1172,7 @@ fun PlayerScreen(
                     togetherStatus = "正在创建房间…"
                     togetherScope.launch {
                         try {
-                            togetherClient.createRoom(
+                            val createdRoom = togetherClient.createRoom(
                                 name = roomName,
                                 password = togetherPassword,
                                 mediaUrl = player.currentMediaItem?.localConfiguration?.uri?.toString() ?: episode.url,
@@ -1181,6 +1182,7 @@ fun PlayerScreen(
                                 paused = !player.playWhenReady,
                                 playbackRate = player.playbackParameters.speed.toDouble(),
                             )
+                            togetherLatestRoom = createdRoom
                             togetherRoomJoined = true
                             togetherStatus = "房间已创建：$roomName"
                             togetherDialogVisible = false
