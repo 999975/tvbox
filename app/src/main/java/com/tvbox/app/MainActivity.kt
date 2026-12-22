@@ -1,8 +1,10 @@
 ﻿package com.tvbox.app
 
 import android.Manifest
+import android.app.AlertDialog
 import android.content.Intent
 import android.content.ClipData
+import android.content.ClipboardManager
 import android.util.Log
 import android.content.pm.PackageManager
 import android.content.pm.ActivityInfo
@@ -92,6 +94,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (showPreviousCrashReport()) return
         pendingExportApkPath = savedInstanceState?.getString("pendingExportApk")
         pendingInstallPermissionAction = savedInstanceState?.getString("pendingUpdateApk")
             ?.let { InstallPermissionAction.InstallDownloadedApk(it) }
@@ -440,6 +443,26 @@ class MainActivity : ComponentActivity() {
             Log.w("TVBoxUpdate", "Unable to check unknown-app installation permission", error)
             false
         }
+    }
+
+    private fun showPreviousCrashReport(): Boolean {
+        val reportFile = File(filesDir, "tvbox_last_crash.txt")
+        if (!reportFile.isFile) return false
+        val report = runCatching { reportFile.readText() }.getOrNull() ?: return false
+        AlertDialog.Builder(this)
+            .setTitle("TVBox 上次启动发生错误")
+            .setMessage("已保存启动崩溃日志。请点击“复制日志”，然后把日志粘贴发送给开发者。")
+            .setCancelable(false)
+            .setPositiveButton("复制日志") { _, _ ->
+                val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("TVBox crash log", report))
+                reportFile.delete()
+                Toast.makeText(this, "日志已复制，请粘贴到聊天中", Toast.LENGTH_LONG).show()
+                finish()
+            }
+            .setNegativeButton("关闭") { _, _ -> finish() }
+            .show()
+        return true
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
