@@ -408,8 +408,6 @@ internal fun SettingsScreen(state: TvBoxUiState, actions: TvBoxViewModel) {
                         }
                     }
                     SettingsGroup("更新") {
-                        SettingsSwitchRow("启动时检查更新", settings.checkUpdatesOnStartup, actions::updateStartupUpdateCheck)
-                        SettingsDivider()
                         SettingsRow(
                             "立即检查更新", if (state.updateChecking) "检查中" else "v${BuildConfig.VERSION_NAME}",
                             enabled = !state.updateChecking,
