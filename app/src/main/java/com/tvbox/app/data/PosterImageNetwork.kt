@@ -53,7 +53,7 @@ internal object PosterImageNetwork {
                         val first = describeFailure(firstError)
                         val retry = describeFailure(retryError)
                         val combined = IOException(
-                            "首次TLS握手失败：$first\\n兼容重试失败：$retry",
+                            "首次TLS握手失败：$first\n兼容重试失败：$retry",
                             retryError,
                         )
                         combined.addSuppressed(firstError)
@@ -80,7 +80,7 @@ internal object PosterImageNetwork {
         var depth = 0
         val parts = mutableListOf<String>()
         while (current != null && depth < 6) {
-            val message = current.message?.replace('\\n', ' ')?.take(180).orEmpty()
+            val message = current.message?.replace('\n', ' ')?.take(180).orEmpty()
             parts += current.javaClass.simpleName + if (message.isNotBlank()) ": $message" else ""
             current = current.cause
             depth++
