@@ -613,13 +613,9 @@ fun PlayerScreen(
     }
     DisposableEffect(activity) {
         onDispose {
-            activity?.requestedOrientation = if (isTelevision) {
-                ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-            } else {
-                // The manifest defaults the Activity to portrait. UNSPECIFIED would
-                // restore that fixed manifest value instead of following device rotation.
-                ActivityInfo.SCREEN_ORIENTATION_SENSOR
-            }
+            // Restore the device sensor after leaving playback. TV devices without
+            // rotation sensors remain landscape naturally; phone devices can rotate again.
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR
         }
     }
 
