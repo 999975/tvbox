@@ -39,12 +39,10 @@ internal object PosterImageNetwork {
                 try {
                     chain.proceed(compatibleRequest)
                 } catch (error: SSLHandshakeException) {
-                    // Retry without chain validation only for the two confirmed poster hosts.
-                    // OkHttp's default hostname verifier remains enabled.
-                    val isHimage = host == HIMAgE_HOST || host.endsWith(".$HIMAgE_HOST")
-                    val isFeiliac = host == FEILIAC_HOST || host.endsWith(".$FEILIAC_HOST")
-                    if (!isHimage && !isFeiliac) throw error
-                    android.util.Log.w("TVBoxImage", "Poster TLS chain validation failed; retrying $host with compatibility trust", error)
+                    // Retry only poster-image requests after a certificate-chain failure.
+                    // This client is installed exclusively in Coil; video, API and room
+                    // traffic use separate clients. Hostname verification remains enabled.
+                    android.util.Log.w("TVBoxImage", "Poster TLS chain validation failed; retrying image host $host with compatibility trust", error)
                     fallbackClient.newCall(compatibleRequest).execute()
                 }
             }
