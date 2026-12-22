@@ -16,6 +16,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -325,8 +326,11 @@ class VideoTogetherClient(
         )
         val urlBuilder = serverBaseUrl.toHttpUrl().newBuilder().addPathSegments("room/update")
         fields.forEach { key ->
-            val value = data[key]?.toString()?.let {
-                if (it.length >= 2 && it.first() == '"' && it.last() == '"') it.substring(1, it.length - 1) else it
+            // Read the decoded primitive content rather than stripping JSON quotes.
+            // toString() preserves JSON escaping, which can corrupt passwords, room names,
+            // and signed media URLs when they contain quotes, backslashes, or Unicode escapes.
+            val value = data[key]?.let { element ->
+                (element as? JsonPrimitive)?.content ?: element.toString()
             } ?: when (key) {
                 "language" -> language
                 "m3u8Url" -> ""
