@@ -76,6 +76,18 @@ class VideoTogetherClient(
     @Volatile
     private var serverTimeOffsetSeconds: Double = 0.0
     private var roomKeepAliveJob: Job? = null
+
+    /** Logs room ownership and background task state without changing the room session. */
+    fun logLifecycleCheckpoint(stage: String) {
+        android.util.Log.w(
+            "VideoTogether",
+            "room_lifecycle_checkpoint stage=$stage client_id=${System.identityHashCode(this)} " +
+                "room_active=${!activeRoomName.isNullOrBlank()} host=$hostMode " +
+                "keepalive_active=${roomKeepAliveJob?.isActive == true} " +
+                "reconnect_active=${reconnectJob?.isActive == true} socket_active=${socket != null} " +
+                "closed_by_user=$closedByUser connection=${_connection.value}",
+        )
+    }
     private var reconnectJob: Job? = null
     private var reconnectAttempt: Int = 0
 
@@ -267,7 +279,7 @@ class VideoTogetherClient(
         roomKeepAliveJob?.cancel()
         android.util.Log.i(
             "VideoTogether",
-            "room_keepalive_started host=$hostMode room_active=${!activeRoomName.isNullOrBlank()}",
+            "room_keepalive_started client_id=${System.identityHashCode(this)} host=$hostMode room_active=${!activeRoomName.isNullOrBlank()}",
         )
         roomKeepAliveJob = protocolScope.launch {
             while (!closedByUser && !activeRoomName.isNullOrBlank()) {
@@ -276,7 +288,7 @@ class VideoTogetherClient(
                 val nowMs = System.currentTimeMillis()
                 android.util.Log.i(
                     "VideoTogether",
-                    "room_keepalive_tick host=$hostMode state_age_ms=${nowMs - lastRoomStateSentAtMs} host_state=${lastHostStateData != null} member_state=${lastMemberStateData != null}",
+                    "room_keepalive_tick client_id=${System.identityHashCode(this)} host=$hostMode state_age_ms=${nowMs - lastRoomStateSentAtMs} host_state=${lastHostStateData != null} member_state=${lastMemberStateData != null}",
                 )
                 // PlayerScreen sends host state every second. Once it is no longer visible,
                 // refresh the room directly through the official HTTP endpoint as well as WS.
