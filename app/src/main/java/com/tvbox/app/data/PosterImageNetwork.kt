@@ -3,6 +3,7 @@ package com.tvbox.app.data
 import android.content.Context
 import coil.Coil
 import coil.ImageLoader
+import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import org.conscrypt.Conscrypt
@@ -10,6 +11,7 @@ import java.io.IOException
 import java.net.SocketException
 import java.security.SecureRandom
 import java.security.cert.X509Certificate
+import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLContext
 import javax.net.ssl.TrustManager
 import javax.net.ssl.X509TrustManager
@@ -41,6 +43,13 @@ internal object PosterImageNetwork {
             .sslSocketFactory(tlsContext.socketFactory, trustAllManager)
             .build()
 
+        // A reset retry must not reuse a possibly stale pooled connection.
+        // This isolated pool also prevents the retry from affecting normal poster requests.
+        val resetRetryClient = posterClient.newBuilder()
+            .connectionPool(ConnectionPool(0, 1, TimeUnit.MILLISECONDS))
+            .retryOnConnectionFailure(true)
+            .build()
+
         val imageClient = posterClient.newBuilder()
             .addInterceptor { chain ->
                 val request = chain.request()
@@ -57,20 +66,20 @@ internal object PosterImageNetwork {
                     if (!isConnectionReset(firstError)) throw firstError
                     android.util.Log.w(
                         "TVBoxImage",
-                        "poster_connection_reset_retry host=$host ${describeFailure(firstError)}",
+                        "poster_connection_reset_retry_fresh_connection host=$host ${describeFailure(firstError)}",
                         firstError,
                     )
                     try {
-                        posterClient.newCall(compatibleRequest).execute()
+                        resetRetryClient.newCall(compatibleRequest).execute()
                     } catch (retryError: IOException) {
                         val combined = IOException(
-                            "图片连接重置，海报专用兼容重试仍失败：首次=${describeFailure(firstError)}；重试=${describeFailure(retryError)}",
+                            "图片连接重置，海报专用全新连接重试仍失败：首次=${describeFailure(firstError)}；重试=${describeFailure(retryError)}",
                             retryError,
                         )
                         combined.addSuppressed(firstError)
                         android.util.Log.e(
                             "TVBoxImage",
-                            "poster_connection_reset_retry_failed host=$host",
+                            "poster_connection_reset_fresh_retry_failed host=$host",
                             combined,
                         )
                         throw combined
