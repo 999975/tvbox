@@ -292,20 +292,6 @@ internal fun SettingsScreen(state: TvBoxUiState, actions: TvBoxViewModel) {
                         )
                     }
                     SettingsGroup("播放") {
-                        SettingsSwitchRow(
-                            "北京时间",
-                            settings.showPlaybackClock,
-                            actions::updateShowPlaybackClock,
-                            enabled = state.appSettingsLoaded,
-                        )
-                        SettingsDivider()
-                        SettingsSwitchRow(
-                            "底部进度条",
-                            settings.showPlaybackProgressLine,
-                            actions::updateShowPlaybackProgressLine,
-                            enabled = state.appSettingsLoaded,
-                        )
-                        SettingsDivider()
                         SettingsRow("默认跳过片头", introSkipLabel(settings.defaultIntroSkipSeconds)) { editor = SettingsEditor.Intro }
                         SettingsDivider()
                         SettingsSwitchRow("自动换线", settings.playbackAgentAutoSwitchEnabled, actions::updatePlaybackAgentAutoSwitch)
