@@ -435,7 +435,7 @@ fun MoviePosterCard(
                     onError = { state ->
                         val host = runCatching { Uri.parse(movie.posterUrl).host }.getOrNull() ?: "unknown"
                         val error = state.result.throwable
-                        posterError = "$host\n${error.javaClass.simpleName}: ${error.message.orEmpty().take(260)}"
+                        posterError = "$host\n${error.javaClass.simpleName}: ${error.message.orEmpty()}"
                         android.util.Log.e(
                             "TVBoxImage",
                             "poster_load_failed host=$host error=${error.javaClass.name}: ${error.message}",
@@ -449,8 +449,8 @@ fun MoviePosterCard(
                         modifier = Modifier.align(Alignment.Center).padding(6.dp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.labelSmall,
-                        maxLines = 6,
-                        overflow = TextOverflow.Ellipsis,
+                        maxLines = 14,
+                        overflow = TextOverflow.Clip,
                     )
                 }
             } else {
@@ -717,7 +717,7 @@ fun PosterImage(movie: Movie, modifier: Modifier = Modifier) {
                 onError = { state ->
                     val host = runCatching { Uri.parse(movie.posterUrl).host }.getOrNull() ?: "unknown"
                     val error = state.result.throwable
-                    posterError = "$host\n${error.javaClass.simpleName}: ${error.message.orEmpty().take(260)}"
+                    posterError = "$host\n${error.javaClass.simpleName}: ${error.message.orEmpty()}"
                     android.util.Log.e(
                         "TVBoxImage",
                         "poster_load_failed host=$host error=${error.javaClass.name}: ${error.message}",
@@ -731,8 +731,8 @@ fun PosterImage(movie: Movie, modifier: Modifier = Modifier) {
                     modifier = Modifier.align(Alignment.Center).padding(6.dp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.labelSmall,
-                    maxLines = 6,
-                    overflow = TextOverflow.Ellipsis,
+                    maxLines = 14,
+                    overflow = TextOverflow.Clip,
                 )
             }
         } else {
