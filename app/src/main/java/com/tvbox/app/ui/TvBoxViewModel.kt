@@ -365,7 +365,7 @@ class TvBoxViewModel(
     val togetherStatus = mutableStateOf("创建房间或输入房间名称加入")
     val togetherServerOffsetSeconds = mutableStateOf(0.0)
     val togetherLatestRoom = mutableStateOf<VideoTogetherRoom?>(null)
-    val togetherRoomMovieId = mutableStateOf<String?>(null)
+    val togetherRoomMovieId = mutableStateOf<Int?>(null)
 
     init {
         viewModelScope.launch {
