@@ -275,7 +275,8 @@ class VideoTogetherClient(
                 if (nowMs - lastRoomStateSentAtMs < 4_000L) continue
                 val now = nowSeconds()
                 if (hostMode) {
-                    val previous = lastHostStateData ?: run {
+                    val previous = lastHostStateData
+                    if (previous == null) {
                         android.util.Log.e("VideoTogether", "host_room_keepalive_skipped reason=missing_host_state")
                         continue
                     }
