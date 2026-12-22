@@ -141,7 +141,7 @@ fun PlayerScreen(
         }
     }
     val session = rememberPlaybackSession()
-    val togetherClient = remember { VideoTogetherClient() }
+    val togetherClient = actions.videoTogetherClient
     val togetherScope = rememberCoroutineScope()
     val togetherConnection by togetherClient.connection.collectAsState()
     val togetherPreferences = remember(context) {
@@ -159,9 +159,6 @@ fun PlayerScreen(
     var togetherStatus by remember { mutableStateOf("创建房间或输入房间名称加入") }
     var togetherServerOffsetSeconds by remember { mutableStateOf(0.0) }
     var togetherLatestRoom by remember { mutableStateOf<VideoTogetherRoom?>(null) }
-    DisposableEffect(togetherClient) {
-        onDispose { togetherClient.leaveRoom() }
-    }
     LaunchedEffect(togetherClient) {
         togetherClient.events.collect { event ->
             when (event) {
