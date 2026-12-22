@@ -2688,6 +2688,12 @@ class TvBoxViewModel(
             } catch (error: kotlinx.coroutines.CancellationException) {
                 throw error
             } catch (error: Exception) {
+                android.util.Log.e(
+                    "VideoTogether",
+                    "create_room_failed endpoint=${VideoTogetherClient.DEFAULT_SERVER_BASE_URL} " +
+                        "error=${error.javaClass.name}: ${error.message}",
+                    error,
+                )
                 togetherHost.value = false
                 togetherStatus.value = "创建失败：${error.message ?: "未知错误"}"
             }
