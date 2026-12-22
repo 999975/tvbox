@@ -31,11 +31,11 @@ class TVBoxApplication : Application() {
                     File(context.filesDir, STARTUP_STAGE_FILE).takeIf { it.isFile }?.readText()
                 }.getOrNull().orEmpty()
                 File(context.filesDir, CRASH_REPORT_FILE).writeText(
-                    "Diagnostic build: API 24 startup investigation\\n" +
-                        "Last startup stage: $stage\\n" +
-                        "Thread: ${thread.name}\\n" +
-                        "Android: ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})\\n" +
-                        "App version: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})\\n\\n" +
+                    "Diagnostic build: API 24 startup investigation\n" +
+                        "Last startup stage: $stage\n" +
+                        "Thread: ${thread.name}\n" +
+                        "Android: ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})\n" +
+                        "App version: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})\n\n" +
                         stack,
                 )
             }.onFailure { Log.e("TVBoxCrash", "Unable to save crash report", it) }
