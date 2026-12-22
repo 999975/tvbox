@@ -18,6 +18,7 @@ internal object PosterImageNetwork {
     private const val JYFT_HOST = "static.jyft.tv"
     private const val JYFT_REFERER = "https://jyft.tv/"
     private const val HIMAgE_HOST = "himage.com"
+    private const val FEILIAC_HOST = "web.feiliac.vip"
     private const val BROWSER_USER_AGENT =
         "Mozilla/5.0 (Linux; Android 7.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
 
@@ -38,10 +39,12 @@ internal object PosterImageNetwork {
                 try {
                     chain.proceed(compatibleRequest)
                 } catch (error: SSLHandshakeException) {
-                    // Retry without chain validation only for himage.com poster images.
+                    // Retry without chain validation only for the two confirmed poster hosts.
                     // OkHttp's default hostname verifier remains enabled.
-                    if (host != HIMAgE_HOST && !host.endsWith(".$HIMAgE_HOST")) throw error
-                    android.util.Log.w("TVBoxImage", "Poster TLS chain validation failed; retrying himage.com with compatibility trust", error)
+                    val isHimage = host == HIMAgE_HOST || host.endsWith(".$HIMAgE_HOST")
+                    val isFeiliac = host == FEILIAC_HOST || host.endsWith(".$FEILIAC_HOST")
+                    if (!isHimage && !isFeiliac) throw error
+                    android.util.Log.w("TVBoxImage", "Poster TLS chain validation failed; retrying $host with compatibility trust", error)
                     fallbackClient.newCall(compatibleRequest).execute()
                 }
             }
