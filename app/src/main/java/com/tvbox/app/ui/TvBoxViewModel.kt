@@ -1431,6 +1431,9 @@ class TvBoxViewModel(
         }
     }
 
+    suspend fun addTvBoxJsonFromUrl(configUrl: String): String? =
+        applyTvBoxJsonFromPhone(configUrl)
+
     private suspend fun applyTvBoxJsonFromPhone(configUrl: String): String? {
         val imported = runCatching { fetchTvBoxJsonApiLines(configUrl) }
             .getOrElse { error -> return error.message ?: "TVBox JSON 配置导入失败。" }
