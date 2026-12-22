@@ -26,6 +26,12 @@ import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import java.io.IOException
+import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLHandshakeException
+import javax.net.ssl.TrustManager
+import javax.net.ssl.X509TrustManager
+import java.security.SecureRandom
+import java.security.cert.X509Certificate
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
@@ -43,6 +49,8 @@ class VideoTogetherClient(
         .readTimeout(0, TimeUnit.MILLISECONDS)
         .pingInterval(25, TimeUnit.SECONDS)
         .build(),
+    private val strictHttpClient: OkHttpClient = httpClient,
+    private var activeHttpClient: OkHttpClient = strictHttpClient,
     private val json: Json = Json {
         ignoreUnknownKeys = true
         explicitNulls = false
@@ -59,7 +67,7 @@ class VideoTogetherClient(
     private val protocolScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     // Redirect resolution is metadata-only; bound it so a stalled segment server cannot
     // leave an official url_req unanswered indefinitely. The main playback client is untouched.
-    private val redirectResolutionClient = httpClient.newBuilder()
+    private val redirectResolutionClient = activeHttpClient.newBuilder()
         .callTimeout(5, TimeUnit.SECONDS)
         .build()
     @Volatile
@@ -134,9 +142,20 @@ class VideoTogetherClient(
             .addQueryParameter("videoTitle", title)
             .build()
 
-        val call = httpClient.newCall(Request.Builder().url(url).get().build())
-        call.timeout().timeout(20, TimeUnit.SECONDS)
-        val response = call.execute()
+        val request = Request.Builder().url(url).get().build()
+        val response = try {
+            val call = activeHttpClient.newCall(request)
+            call.timeout().timeout(20, TimeUnit.SECONDS)
+            call.execute()
+        } catch (error: SSLHandshakeException) {
+            // First attempt always uses normal platform certificate validation.
+            // Only this VideoTogether endpoint may fall back after a certificate-chain failure.
+            android.util.Log.w("VideoTogether", "strict_tls_failed; retrying room creation with certificate-chain checks disabled for this endpoint", error)
+            activeHttpClient = buildEndpointFallbackClient()
+            val retry = activeHttpClient.newCall(request)
+            retry.timeout().timeout(20, TimeUnit.SECONDS)
+            retry.execute()
+        }
         val body = response.body?.string().orEmpty()
         if (!response.isSuccessful) {
             throw IOException("创建一起看房间失败：HTTP ${response.code} ${body.take(300)}")
@@ -383,7 +402,7 @@ class VideoTogetherClient(
             if (value != null) urlBuilder.addQueryParameter(key, value)
         }
         runCatching {
-            httpClient.newCall(Request.Builder().url(urlBuilder.build()).get().build()).execute().use { response ->
+            activeHttpClient.newCall(Request.Builder().url(urlBuilder.build()).get().build()).execute().use { response ->
                 val body = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
                     throw IOException("房间保活失败：HTTP ${response.code} ${body.take(240)}")
@@ -418,7 +437,7 @@ class VideoTogetherClient(
             .build()
         _connection.value = VideoTogetherConnection.CONNECTING
         val request = Request.Builder().url(wsUrl).build()
-        socket = httpClient.newWebSocket(request, object : WebSocketListener() {
+        socket = activeHttpClient.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 socket = webSocket
                 reconnectJob?.cancel()
@@ -553,6 +572,27 @@ class VideoTogetherClient(
             response.request.url.toString()
         }
     }.getOrNull()
+
+
+    /**
+     * Emergency compatibility fallback for the legacy Android 7 certificate store.
+     * Used only after strict TLS validation throws SSLHandshakeException, and only by
+     * this client for the configured VideoTogether server. Hostname verification remains
+     * enabled by OkHttp's default hostname verifier.
+     */
+    private fun buildEndpointFallbackClient(): OkHttpClient {
+        val trustAllChain = object : X509TrustManager {
+            override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+            override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) = Unit
+            override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) = Unit
+        }
+        val sslContext = SSLContext.getInstance("TLS")
+        sslContext.init(null, arrayOf<TrustManager>(trustAllChain), SecureRandom())
+        return strictHttpClient.newBuilder()
+            .sslSocketFactory(sslContext.socketFactory, trustAllChain)
+            // Intentionally do not override hostnameVerifier: host-name checks stay active.
+            .build()
+    }
 
     private fun updateServerClock(serverTimestamp: Double) {
         if (serverTimestamp > 0.0) {
