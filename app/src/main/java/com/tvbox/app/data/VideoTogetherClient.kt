@@ -254,9 +254,13 @@ class VideoTogetherClient(
         roomKeepAliveJob?.cancel()
         roomKeepAliveJob = protocolScope.launch {
             while (!closedByUser && !activeRoomName.isNullOrBlank()) {
-                delay(5_000)
-                if (closedByUser || activeRoomName.isNullOrBlank() || socket == null) continue
+                delay(15_000)
+                if (closedByUser || activeRoomName.isNullOrBlank()) continue
                 val nowMs = System.currentTimeMillis()
+                // PlayerScreen sends host state every second. Once it is no longer visible,
+                // refresh the room directly through the official HTTP endpoint as well as WS.
+                // The official server expires rooms from lastUpdateClientTime (3 minute TTL),
+                // so relying only on a possibly disconnected WebSocket is not sufficient.
                 if (nowMs - lastRoomStateSentAtMs < 4_000L) continue
                 val now = nowSeconds()
                 if (hostMode) {
@@ -270,6 +274,7 @@ class VideoTogetherClient(
                     lastHostStateData = heartbeat
                     lastRoomStateSentAtMs = nowMs
                     send("/room/update", heartbeat)
+                    refreshHostRoomOverHttp(heartbeat)
                 } else {
                     val previous = lastMemberStateData ?: continue
                     val heartbeat = buildJsonObject {
@@ -279,9 +284,42 @@ class VideoTogetherClient(
                     }
                     lastMemberStateData = heartbeat
                     lastRoomStateSentAtMs = nowMs
-                    send("/room/update_member", heartbeat)
+                    if (socket != null) send("/room/update_member", heartbeat)
                 }
             }
+        }
+    }
+
+    /**
+     * Refreshes the host lease using the same official HTTP endpoint used to create a room.
+     * This works even while the WebSocket is reconnecting or temporarily unavailable.
+     */
+    private fun refreshHostRoomOverHttp(data: JsonObject) {
+        val fields = listOf(
+            "name", "password", "tempUser", "language", "playbackRate", "currentTime",
+            "paused", "url", "lastUpdateClientTime", "duration", "protected", "videoTitle", "m3u8Url",
+        )
+        val urlBuilder = serverBaseUrl.toHttpUrl().newBuilder().addPathSegments("room/update")
+        fields.forEach { key ->
+            val value = data[key]?.toString()?.let {
+                if (it.length >= 2 && it.first() == '"' && it.last() == '"') it.substring(1, it.length - 1) else it
+            } ?: when (key) {
+                "language" -> language
+                "m3u8Url" -> ""
+                else -> null
+            }
+            if (value != null) urlBuilder.addQueryParameter(key, value)
+        }
+        runCatching {
+            httpClient.newCall(Request.Builder().url(urlBuilder.build()).get().build()).execute().use { response ->
+                val body = response.body?.string().orEmpty()
+                if (!response.isSuccessful) throw IOException("房间保活失败：HTTP ${response.code}")
+                val root = runCatching { json.parseToJsonElement(body) as? JsonObject }.getOrNull()
+                val error = root?.get("errorMessage")?.toString()?.trim('"')
+                if (!error.isNullOrBlank()) throw IOException(error)
+            }
+        }.onFailure {
+            _events.tryEmit(VideoTogetherEvent.Failure(it.message ?: "房间保活请求失败"))
         }
     }
 
