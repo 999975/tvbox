@@ -2647,6 +2647,53 @@ class TvBoxViewModel(
         }
     }
 
+    /**
+     * Own room creation in the Activity ViewModel so leaving PlayerScreen while the
+     * HTTP create request is in flight cannot cancel the operation and orphan the room.
+     */
+    fun createTogetherRoom(
+        name: String,
+        password: String,
+        mediaUrl: String,
+        title: String,
+        currentTimeSeconds: Double,
+        durationSeconds: Double,
+        paused: Boolean,
+        playbackRate: Double,
+    ) {
+        val roomName = name.trim()
+        if (roomName.isBlank()) {
+            togetherStatus.value = "房间名称不能为空"
+            return
+        }
+        togetherHost.value = true
+        togetherRoomJoined.value = false
+        togetherStatus.value = "正在创建房间…"
+        viewModelScope.launch {
+            try {
+                val createdRoom = videoTogetherClient.createRoom(
+                    name = roomName,
+                    password = password,
+                    mediaUrl = mediaUrl,
+                    title = title,
+                    currentTimeSeconds = currentTimeSeconds,
+                    durationSeconds = durationSeconds,
+                    paused = paused,
+                    playbackRate = playbackRate,
+                )
+                togetherLatestRoom.value = createdRoom
+                togetherRoomJoined.value = true
+                togetherStatus.value = "房间已创建：$roomName"
+                togetherDialogVisible.value = false
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                togetherHost.value = false
+                togetherStatus.value = "创建失败：${error.message ?: "未知错误"}"
+            }
+        }
+    }
+
     fun goBack(): Boolean {
         val current = _state.value
         runCatching {
