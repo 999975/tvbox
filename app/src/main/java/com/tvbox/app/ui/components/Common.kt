@@ -426,7 +426,7 @@ fun MoviePosterCard(
         ) {
             if (movie.posterUrl.isNotBlank()) {
                 AsyncImage(
-                    model = movie.posterUrl,
+                    model = rememberDoubanPosterRequest(movie.posterUrl),
                     contentDescription = movie.name,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
@@ -705,7 +705,7 @@ fun PosterImage(movie: Movie, modifier: Modifier = Modifier) {
     ) {
         if (movie.posterUrl.isNotBlank()) {
             AsyncImage(
-                model = movie.posterUrl,
+                model = rememberDoubanPosterRequest(movie.posterUrl),
                 contentDescription = movie.name,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
