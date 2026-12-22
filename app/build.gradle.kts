@@ -51,7 +51,7 @@ android {
 
     defaultConfig {
         applicationId = "com.tvbox.app"
-        minSdk = 28
+        minSdk = 24
         targetSdk = 36
         versionCode = 10408
         versionName = "1.4.8"
