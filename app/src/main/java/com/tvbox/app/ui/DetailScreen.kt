@@ -60,7 +60,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.AlertDialog
+import androidx.compose.material3.AlertDialog
 import androidx.compose.ui.window.Dialog
 import com.tvbox.app.domain.Movie
 import com.tvbox.app.domain.PlayEpisode
