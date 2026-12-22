@@ -30,6 +30,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -59,6 +60,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.AlertDialog
 import androidx.compose.ui.window.Dialog
 import com.tvbox.app.domain.Movie
 import com.tvbox.app.domain.PlayEpisode
@@ -131,6 +133,11 @@ fun DetailScreen(
                     val sectionGap = if (compact) 12.dp else 24.dp
                     val selectedSource = movie.playSources.getOrNull(state.selectedSourceIndex)
                     val canPlay = selectedSource?.episodes?.isNotEmpty() == true
+                    var togetherStatusDialogVisible by remember { mutableStateOf(false) }
+                    val togetherRoomJoined by actions.togetherRoomJoined
+                    val togetherRoomName by actions.togetherRoomName
+                    val togetherStatus by actions.togetherStatus
+                    val togetherMemberCount = actions.togetherLatestRoom.value?.memberCount ?: 0
 
                     Column(modifier = Modifier.fillMaxSize()) {
                     Row(
@@ -191,6 +198,7 @@ fun DetailScreen(
                                     modifier = Modifier.focusRequester(expandFocus),
                                 )
                             }
+                            Button(onClick = { togetherStatusDialogVisible = true }) { Text("一起看") }
                             Button(onClick = actions::goBack) { Text("返回") }
                         }
                     }
@@ -225,6 +233,35 @@ fun DetailScreen(
                         onEpisode = { episodeIndex -> actions.openPlayer(state.selectedSourceIndex, episodeIndex) },
                         modifier = Modifier.weight(1f),
                     )
+                    }
+                    if (togetherStatusDialogVisible) {
+                        AlertDialog(
+                            onDismissRequest = { togetherStatusDialogVisible = false },
+                            title = { Text("VideoTogether 一起看") },
+                            text = {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(if (togetherRoomJoined) "房间状态：已连接" else "房间状态：未加入")
+                                    if (togetherRoomJoined && togetherRoomName.isNotBlank()) {
+                                        Text("房间名称：$togetherRoomName")
+                                        Text("当前房间人数：${togetherMemberCount.coerceAtLeast(0)} 人")
+                                    }
+                                    Text(togetherStatus)
+                                    Text("创建或加入房间请进入播放页；返回详情页不会主动退出房间。")
+                                }
+                            },
+                            confirmButton = {
+                                Button(
+                                    onClick = {
+                                        togetherStatusDialogVisible = false
+                                        if (canPlay) actions.openPlayer(state.selectedSourceIndex, state.selectedEpisodeIndex)
+                                    },
+                                    enabled = canPlay,
+                                ) { Text("返回播放页") }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { togetherStatusDialogVisible = false }) { Text("关闭") }
+                            },
+                        )
                     }
                 }
             }
