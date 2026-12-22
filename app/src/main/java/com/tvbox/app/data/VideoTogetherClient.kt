@@ -248,6 +248,34 @@ class VideoTogetherClient(
         send("/room/update_member", data)
     }
 
+    /**
+     * Immediately renews a host room when leaving the player. The room session is owned
+     * by this client, not by PlayerScreen, so navigation must not leave the server lease
+     * waiting for the next periodic keep-alive tick.
+     */
+    fun preserveRoomAfterPlayerExit() {
+        if (closedByUser || !hostMode || activeRoomName.isNullOrBlank()) return
+        val previous = lastHostStateData ?: return
+        val now = nowSeconds()
+        val heartbeat = buildJsonObject {
+            previous.forEach { (key, value) -> put(key, value) }
+            put("paused", true)
+            put("lastUpdateClientTime", now)
+            put("sendLocalTimestamp", now)
+        }
+        lastHostStateData = heartbeat
+        lastRoomStateSentAtMs = System.currentTimeMillis()
+        runCatching {
+            android.util.Log.i(
+                "VideoTogether",
+                "host_room_player_exit_refresh_scheduled client_id=${System.identityHashCode(this)}",
+            )
+        }
+        protocolScope.launch {
+            refreshHostRoomOverHttp(heartbeat)
+        }
+    }
+
     fun leaveRoom() {
         runCatching {
             android.util.Log.w(
