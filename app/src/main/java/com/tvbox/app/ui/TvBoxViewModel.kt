@@ -439,9 +439,6 @@ class TvBoxViewModel(
                 _state.update { it.copy(homeSourcePicker = HomeSourcePickerState(onboarding = true)) }
                 startHomeSourceProbe()
             }
-            if (settings.checkUpdatesOnStartup) {
-                checkForAppUpdate()
-            }
         }
     }
 
