@@ -1,11 +1,14 @@
 package com.tvbox.app.data
 
 import android.content.Context
+import android.os.Build
 import coil.Coil
 import coil.ImageLoader
 import okhttp3.ConnectionPool
+import okhttp3.ConnectionSpec
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
+import okhttp3.TlsVersion
 import org.conscrypt.Conscrypt
 import java.io.IOException
 import java.net.SocketException
@@ -38,10 +41,23 @@ internal object PosterImageNetwork {
 
         // TrustAll is intentionally scoped to this dedicated poster-only client.
         // Hostname verification is left at OkHttp's secure default.
-        val posterClient = OkHttpClient.Builder()
+        // Android 7.0/7.1 devices can fail TLS negotiation with some image hosts.
+        // Pin only this poster client to TLS 1.2 on API 24-25; newer Android
+        // versions retain their normal TLS negotiation.
+        val posterBuilder = OkHttpClient.Builder()
             .protocols(listOf(Protocol.HTTP_1_1))
             .sslSocketFactory(tlsContext.socketFactory, trustAllManager)
-            .build()
+
+        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.N_MR1) {
+            val tls12Only = ConnectionSpec.Builder(ConnectionSpec.MODERN_TLS)
+                .tlsVersions(TlsVersion.TLS_1_2)
+                .build()
+            posterBuilder.connectionSpecs(
+                listOf(tls12Only, ConnectionSpec.CLEARTEXT)
+            )
+        }
+
+        val posterClient = posterBuilder.build()
 
         // A reset retry must not reuse a possibly stale pooled connection.
         // This isolated pool also prevents the retry from affecting normal poster requests.
