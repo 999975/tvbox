@@ -54,6 +54,11 @@ internal fun SettingsScreen(state: TvBoxUiState, actions: TvBoxViewModel) {
     val settings = state.appSettings
     val provider = AiProviders.find(settings.aiProviderId)
     var editor by remember { mutableStateOf<SettingsEditor?>(null) }
+    var showTvBoxJsonLinkDialog by remember { mutableStateOf(false) }
+    var tvBoxJsonLink by remember { mutableStateOf("") }
+    var tvBoxJsonImporting by remember { mutableStateOf(false) }
+    var tvBoxJsonLinkError by remember { mutableStateOf<String?>(null) }
+    val settingsScope = rememberCoroutineScope()
     val dismiss = { editor = null }
     val homeSourceFocus = remember { FocusRequester() }
     val aiProviderFocus = remember { FocusRequester() }
@@ -192,6 +197,71 @@ internal fun SettingsScreen(state: TvBoxUiState, actions: TvBoxViewModel) {
     if (state.aiConfigDialogVisible) AiConfigDialog(state, actions)
     if (state.videoApiConfigDialogVisible) VideoApiConfigDialog(state, actions)
 
+    if (showTvBoxJsonLinkDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                if (!tvBoxJsonImporting) {
+                    showTvBoxJsonLinkDialog = false
+                    tvBoxJsonLinkError = null
+                }
+            },
+            title = { Text("添加 TVBox JSON 链接") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("直接粘贴 TVBox JSON 配置网址，导入其中支持的 MacCMS 影视站点。")
+                    OutlinedTextField(
+                        value = tvBoxJsonLink,
+                        onValueChange = {
+                            tvBoxJsonLink = it
+                            tvBoxJsonLinkError = null
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("配置链接") },
+                        placeholder = { Text("https://example.com/tvbox.json") },
+                        enabled = !tvBoxJsonImporting,
+                    )
+                    tvBoxJsonLinkError?.let {
+                        Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (tvBoxJsonImporting) {
+                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                        Text("正在下载并导入站点…", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = tvBoxJsonLink.isNotBlank() && !tvBoxJsonImporting,
+                    onClick = {
+                        tvBoxJsonImporting = true
+                        tvBoxJsonLinkError = null
+                        settingsScope.launch {
+                            val error = runCatching { actions.addTvBoxJsonFromUrl(tvBoxJsonLink) }
+                                .getOrElse { it.message ?: "导入失败，请检查链接后重试。" }
+                            tvBoxJsonImporting = false
+                            if (error == null) {
+                                showTvBoxJsonLinkDialog = false
+                                tvBoxJsonLink = ""
+                            } else {
+                                tvBoxJsonLinkError = error
+                            }
+                        }
+                    },
+                ) { Text("导入") }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !tvBoxJsonImporting,
+                    onClick = {
+                        showTvBoxJsonLinkDialog = false
+                        tvBoxJsonLinkError = null
+                    },
+                ) { Text("取消") }
+            },
+        )
+    }
+
     PageSurface { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             Row(
@@ -292,6 +362,12 @@ internal fun SettingsScreen(state: TvBoxUiState, actions: TvBoxViewModel) {
                             actions::updateShowDoubanHot,
                             enabled = state.appSettingsLoaded,
                         )
+                        SettingsDivider()
+                        SettingsRow("直接添加 TVBox JSON 链接", onClick = {
+                            tvBoxJsonLink = ""
+                            tvBoxJsonLinkError = null
+                            showTvBoxJsonLinkDialog = true
+                        })
                         SettingsDivider()
                         SettingsRow("扫码添加接口", onClick = actions::openVideoApiConfigDialog)
                     }
