@@ -404,6 +404,7 @@ fun MoviePosterCard(
 ) {
     val shape = RoundedCornerShape(8.dp)
     var focused by remember { mutableStateOf(false) }
+    var posterError by remember(movie.id, movie.posterUrl) { mutableStateOf<String?>(null) }
     Column(
         modifier = modifier
             .tvFocusScale(
@@ -429,15 +430,27 @@ fun MoviePosterCard(
                     contentDescription = movie.name,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
-                onError = { state ->
-                    val host = runCatching { Uri.parse(movie.posterUrl).host }.getOrNull() ?: "unknown"
-                    android.util.Log.e(
-                        "TVBoxImage",
-                        "poster_load_failed host=$host error=${state.result.throwable.javaClass.name}: ${state.result.throwable.message}",
-                        state.result.throwable,
-                    )
-                },
+                    onError = { state ->
+                        val host = runCatching { Uri.parse(movie.posterUrl).host }.getOrNull() ?: "unknown"
+                        val error = state.result.throwable
+                        posterError = "$host\\n${error.javaClass.simpleName}: ${error.message.orEmpty().take(100)}"
+                        android.util.Log.e(
+                            "TVBoxImage",
+                            "poster_load_failed host=$host error=${error.javaClass.name}: ${error.message}",
+                            error,
+                        )
+                    },
                 )
+                posterError?.let { error ->
+                    Text(
+                        text = "海报加载失败\\n$error",
+                        modifier = Modifier.align(Alignment.Center).padding(6.dp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 4,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             } else {
                 Text(
                     text = "无海报",
@@ -683,6 +696,7 @@ fun HistoryItemCard(
 @Composable
 fun PosterImage(movie: Movie, modifier: Modifier = Modifier) {
     val shape = RoundedCornerShape(8.dp)
+    var posterError by remember(movie.id, movie.posterUrl) { mutableStateOf<String?>(null) }
     Box(
         modifier = modifier
             .clip(shape)
@@ -695,15 +709,27 @@ fun PosterImage(movie: Movie, modifier: Modifier = Modifier) {
                 contentDescription = movie.name,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
-            onError = { state ->
-                val host = runCatching { Uri.parse(movie.posterUrl).host }.getOrNull() ?: "unknown"
-                android.util.Log.e(
-                    "TVBoxImage",
-                    "poster_load_failed host=$host error=${state.result.throwable.javaClass.name}: ${state.result.throwable.message}",
-                    state.result.throwable,
-                )
-            },
+                onError = { state ->
+                    val host = runCatching { Uri.parse(movie.posterUrl).host }.getOrNull() ?: "unknown"
+                    val error = state.result.throwable
+                    posterError = "$host\\n${error.javaClass.simpleName}: ${error.message.orEmpty().take(100)}"
+                    android.util.Log.e(
+                        "TVBoxImage",
+                        "poster_load_failed host=$host error=${error.javaClass.name}: ${error.message}",
+                        error,
+                    )
+                },
             )
+            posterError?.let { error ->
+                Text(
+                    text = "海报加载失败\\n$error",
+                    modifier = Modifier.align(Alignment.Center).padding(6.dp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 4,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         } else {
             Text("无海报", color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
