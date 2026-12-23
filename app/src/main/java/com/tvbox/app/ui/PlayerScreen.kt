@@ -154,6 +154,7 @@ fun PlayerScreen(
     var togetherStatus by actions.togetherStatus
     var togetherServerOffsetSeconds by actions.togetherServerOffsetSeconds
     var togetherLatestRoom by actions.togetherLatestRoom
+    var togetherAutoWaitPaused by remember(player) { mutableStateOf(false) }
     LaunchedEffect(movie.id) {
         if (actions.togetherRoomMovieId.value != movie.id) {
             actions.togetherRoomMovieId.value = movie.id
@@ -187,6 +188,19 @@ fun PlayerScreen(
                     }
                     if (room.timestamp > 0.0) {
                         togetherServerOffsetSeconds = room.timestamp - System.currentTimeMillis() / 1000.0
+                    }
+                    if (togetherHost && state.appSettings.togetherWaitForLoadingEnabled &&
+                        event.method == "/room/update_member"
+                    ) {
+                        if (room.waitForLoadding && player.playWhenReady) {
+                            togetherAutoWaitPaused = true
+                            session.pause(player)
+                            android.util.Log.i("VideoTogether", "host_auto_wait_paused reason=member_loading")
+                        } else if (!room.waitForLoadding && togetherAutoWaitPaused) {
+                            togetherAutoWaitPaused = false
+                            session.play(player)
+                            android.util.Log.i("VideoTogether", "host_auto_wait_resumed reason=all_members_ready")
+                        }
                     }
                     if (event.method == "/room/join") {
                         togetherRoomJoined = true
@@ -234,6 +248,12 @@ fun PlayerScreen(
                 is VideoTogetherEvent.TimestampReply -> Unit
                 is VideoTogetherEvent.OtherMessage -> Unit
             }
+        }
+    }
+    LaunchedEffect(state.appSettings.togetherWaitForLoadingEnabled) {
+        if (!state.appSettings.togetherWaitForLoadingEnabled && togetherAutoWaitPaused) {
+            togetherAutoWaitPaused = false
+            session.play(player)
         }
     }
     // Keep the newest room snapshot and apply it again when the local player becomes READY.
@@ -287,7 +307,7 @@ fun PlayerScreen(
                 mediaUrl = currentUrl,
                 isLoading = player.playbackState == Player.STATE_BUFFERING,
             )
-            delay(5_000)
+            delay(2_000)
         }
     }
     var loadedState by remember { mutableStateOf(state) }
@@ -565,8 +585,18 @@ fun PlayerScreen(
                 if (!isCurrentPlayback() || player.playbackState != playbackState) return
                 val currentState = actions.state.value
                 when (playbackState) {
-                    Player.STATE_BUFFERING -> observeBuffering(player.playWhenReady)
+                    Player.STATE_BUFFERING -> {
+                        observeBuffering(player.playWhenReady)
+                        if (togetherConnection == VideoTogetherConnection.CONNECTED && !togetherHost && togetherRoomJoined) {
+                            val currentUrl = player.currentMediaItem?.localConfiguration?.uri?.toString() ?: episode.url
+                            togetherClient.sendMemberState(currentUrl, isLoading = true)
+                        }
+                    }
                     Player.STATE_READY -> {
+                        if (togetherConnection == VideoTogetherConnection.CONNECTED && !togetherHost && togetherRoomJoined) {
+                            val currentUrl = player.currentMediaItem?.localConfiguration?.uri?.toString() ?: episode.url
+                            togetherClient.sendMemberState(currentUrl, isLoading = false)
+                        }
                         bufferingPlaybackKey = null
                         resumeAnchor.update(player.currentPosition)
                         readyHistoryMediaId = player.currentMediaItem?.mediaId
