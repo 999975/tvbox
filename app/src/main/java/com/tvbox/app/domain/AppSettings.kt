@@ -26,7 +26,7 @@ data class AppSettings(
     val introSkipOverrides: Map<String, Int> = emptyMap(),
     val tvSources: TvSourceSettings = TvSourceSettings(),
     val playbackBufferSettings: PlaybackBufferSettings = PlaybackBufferSettings(),
-    val togetherWaitForLoadingEnabled: Boolean = false,
+    val togetherWaitForLoadingEnabled: Boolean = true,
 )
 
 @Serializable
