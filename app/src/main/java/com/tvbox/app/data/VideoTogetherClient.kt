@@ -368,7 +368,6 @@ class VideoTogetherClient(
                     val heartbeat = buildJsonObject {
                         previous.forEach { (key, value) -> put(key, value) }
                         put("sendLocalTimestamp", now)
-                        put("isLoadding", false)
                     }
                     lastMemberStateData = heartbeat
                     lastRoomStateSentAtMs = nowMs
