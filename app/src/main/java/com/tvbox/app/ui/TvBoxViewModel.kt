@@ -1240,6 +1240,14 @@ class TvBoxViewModel(
         _state.update { it.copy(appSettings = settings) }
     }
 
+    fun updateTogetherWaitForLoadingEnabled(enabled: Boolean) {
+        val current = _state.value
+        if (!current.appSettingsLoaded || current.appSettings.togetherWaitForLoadingEnabled == enabled) return
+        val settings = current.appSettings.copy(togetherWaitForLoadingEnabled = enabled)
+        saveSettings(settings)
+        _state.update { it.copy(appSettings = settings) }
+    }
+
     fun updateExperimentalAdSkip(enabled: Boolean) {
         val settings = _state.value.appSettings.copy(experimentalAdSkipEnabled = enabled)
         saveSettings(settings)
