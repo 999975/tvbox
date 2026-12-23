@@ -51,7 +51,7 @@ class SharedAppSettingsRepository(context: Context) : AppSettingsRepository {
             },
             checkUpdatesOnStartup = prefs.getBoolean(KEY_CHECK_UPDATES_ON_STARTUP, true),
             playbackAgentAutoSwitchEnabled = prefs.getBoolean(KEY_PLAYBACK_AGENT_AUTO_SWITCH, true),
-            togetherWaitForLoadingEnabled = prefs.getBoolean(KEY_TOGETHER_WAIT_FOR_LOADING, false),
+            togetherWaitForLoadingEnabled = prefs.getBoolean(KEY_TOGETHER_WAIT_FOR_LOADING, true),
             experimentalAdSkipEnabled = prefs.getBoolean(KEY_EXPERIMENTAL_AD_SKIP, true),
             mp2AudioEnabled = prefs.getBoolean(KEY_MP2_AUDIO_ENABLED, true),
             showPlaybackClock = prefs.getBoolean(KEY_SHOW_PLAYBACK_CLOCK, true),
