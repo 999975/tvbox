@@ -316,6 +316,14 @@ internal fun SettingsScreen(state: TvBoxUiState, actions: TvBoxViewModel) {
                         SettingsDivider()
                         SettingsRow("线路质量统计", "查看") { editor = SettingsEditor.Statistics }
                     }
+                    SettingsGroup("一起看") {
+                        SettingsSwitchRow(
+                            "成员卡顿自动暂停",
+                            settings.togetherWaitForLoadingEnabled,
+                            actions::updateTogetherWaitForLoadingEnabled,
+                            enabled = state.appSettingsLoaded,
+                        )
+                    }
                     SettingsGroup("关于") {
                         Text(
                             "QQ群：734624519",
