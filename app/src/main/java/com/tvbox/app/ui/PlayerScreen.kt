@@ -189,7 +189,7 @@ fun PlayerScreen(
                     if (room.timestamp > 0.0) {
                         togetherServerOffsetSeconds = room.timestamp - System.currentTimeMillis() / 1000.0
                     }
-                    if (togetherHost && state.appSettings.togetherWaitForLoadingEnabled &&
+                    if (togetherHost && actions.state.value.appSettings.togetherWaitForLoadingEnabled &&
                         event.method == "/room/update_member"
                     ) {
                         if (room.waitForLoadding && player.playWhenReady) {
