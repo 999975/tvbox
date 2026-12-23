@@ -51,6 +51,7 @@ class SharedAppSettingsRepository(context: Context) : AppSettingsRepository {
             },
             checkUpdatesOnStartup = prefs.getBoolean(KEY_CHECK_UPDATES_ON_STARTUP, true),
             playbackAgentAutoSwitchEnabled = prefs.getBoolean(KEY_PLAYBACK_AGENT_AUTO_SWITCH, true),
+            togetherWaitForLoadingEnabled = prefs.getBoolean(KEY_TOGETHER_WAIT_FOR_LOADING, false),
             experimentalAdSkipEnabled = prefs.getBoolean(KEY_EXPERIMENTAL_AD_SKIP, true),
             mp2AudioEnabled = prefs.getBoolean(KEY_MP2_AUDIO_ENABLED, true),
             showPlaybackClock = prefs.getBoolean(KEY_SHOW_PLAYBACK_CLOCK, true),
@@ -89,6 +90,7 @@ class SharedAppSettingsRepository(context: Context) : AppSettingsRepository {
             .remove(KEY_AI_API_KEY)
             .putBoolean(KEY_CHECK_UPDATES_ON_STARTUP, settings.checkUpdatesOnStartup)
             .putBoolean(KEY_PLAYBACK_AGENT_AUTO_SWITCH, settings.playbackAgentAutoSwitchEnabled)
+            .putBoolean(KEY_TOGETHER_WAIT_FOR_LOADING, settings.togetherWaitForLoadingEnabled)
             .putString(KEY_PLAYBACK_BUFFER_SETTINGS, json.encodeToString(settings.playbackBufferSettings.normalized()))
             .putBoolean(KEY_EXPERIMENTAL_AD_SKIP, settings.experimentalAdSkipEnabled)
             .putBoolean(KEY_MP2_AUDIO_ENABLED, settings.mp2AudioEnabled)
@@ -139,6 +141,7 @@ class SharedAppSettingsRepository(context: Context) : AppSettingsRepository {
         const val KEY_CUSTOM_AI_CONFIG = "custom_ai_config"
         const val KEY_CHECK_UPDATES_ON_STARTUP = "check_updates_on_startup"
         const val KEY_PLAYBACK_AGENT_AUTO_SWITCH = "playback_agent_auto_switch"
+        const val KEY_TOGETHER_WAIT_FOR_LOADING = "together_wait_for_loading"
         const val KEY_PLAYBACK_BUFFER_SETTINGS = "playback_buffer_settings"
         const val KEY_EXPERIMENTAL_AD_SKIP = "experimental_ad_skip"
         const val KEY_MP2_AUDIO_ENABLED = "mp2_audio_enabled"
