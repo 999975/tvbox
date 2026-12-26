@@ -9,7 +9,13 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.io.IOException
+import java.security.SecureRandom
+import java.security.cert.X509Certificate
 import java.util.concurrent.TimeUnit
+import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLHandshakeException
+import javax.net.ssl.TrustManager
+import javax.net.ssl.X509TrustManager
 
 private const val MAX_TVBOX_CONFIG_BYTES = 2L * 1024L * 1024L
 private val tvBoxConfigJson = Json {
@@ -48,6 +54,27 @@ private val tvBoxConfigClient = OkHttpClient.Builder()
     .followRedirects(true)
     .build()
 
+/**
+ * Certificate-chain fallback is isolated to the exact JSON configuration request.
+ * Hostname verification remains OkHttp's default, and redirects are disabled on the
+ * fallback client so trust relaxation cannot spill over to another host.
+ */
+private fun buildTvBoxConfigFallbackClient(): OkHttpClient {
+    val trustAllChain = object : X509TrustManager {
+        override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+        override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) = Unit
+        override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) = Unit
+    }
+    val sslContext = SSLContext.getInstance("TLS")
+    sslContext.init(null, arrayOf<TrustManager>(trustAllChain), SecureRandom())
+    return tvBoxConfigClient.newBuilder()
+        .sslSocketFactory(sslContext.socketFactory, trustAllChain)
+        .followRedirects(false)
+        .followSslRedirects(false)
+        // Intentionally retain the default hostname verifier.
+        .build()
+}
+
 /** Imports TVBox JSON sites that use the standard MacCMS/Vod API (type=1). */
 internal suspend fun fetchTvBoxJsonApiLines(configUrl: String): List<CustomVideoApiLine> =
     withContext(Dispatchers.IO) {
@@ -63,9 +90,19 @@ internal suspend fun fetchTvBoxJsonApiLines(configUrl: String): List<CustomVideo
             .url(url)
             .header("Accept", "application/json")
             .build()
-        tvBoxConfigClient.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) throw IOException("配置下载失败：HTTP ${response.code}")
-            val body = response.body ?: throw IOException("配置文件内容为空。")
+        val response = try {
+            tvBoxConfigClient.newCall(request).execute()
+        } catch (error: SSLHandshakeException) {
+            android.util.Log.w(
+                "TvBoxJsonConfig",
+                "strict_tls_failed; retrying only the JSON config request with certificate-chain checks disabled",
+                error,
+            )
+            buildTvBoxConfigFallbackClient().newCall(request).execute()
+        }
+        response.use {
+            if (!it.isSuccessful) throw IOException("配置下载失败：HTTP ${it.code}")
+            val body = it.body ?: throw IOException("配置文件内容为空。")
             val source = body.source()
             if (source.request(MAX_TVBOX_CONFIG_BYTES + 1)) {
                 throw IOException("配置文件超过 2 MB，已停止导入。")
@@ -77,7 +114,7 @@ internal suspend fun fetchTvBoxJsonApiLines(configUrl: String): List<CustomVideo
                 throw IllegalArgumentException("不是有效的 TVBox JSON 配置，或缺少 sites 站点列表。", it)
             }
             val lines = root.sites.asSequence()
-                .filter { it.type == 1 }
+                .filter { site -> site.type == 1 }
                 .mapNotNull { site ->
                     val name = site.name.trim().take(60)
                     val apiUrl = normalizeTvBoxSiteApiUrl(site.api) ?: return@mapNotNull null
@@ -86,7 +123,7 @@ internal suspend fun fetchTvBoxJsonApiLines(configUrl: String): List<CustomVideo
                     val id = "tvbox_" + stableKey.hashCode().toUInt().toString(16)
                     CustomVideoApiLine(id = id, name = name, baseUrl = apiUrl)
                 }
-                .distinctBy { it.baseUrl.lowercase() }
+                .distinctBy { line -> line.baseUrl.lowercase() }
                 .take(100)
                 .toList()
             if (lines.isEmpty()) {
