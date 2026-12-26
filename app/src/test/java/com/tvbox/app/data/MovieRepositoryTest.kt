@@ -370,8 +370,8 @@ class MovieRepositoryTest {
                 primary.baseUrls.single() to fakeApi { _, _, _, _, _, ids ->
                     if (ids == "1") {
                         response(vod(id = 1, name = "测试电影").copy(
-                            vodPlayFrom = "m3u8$$备用",
-                            vodPlayUrl = "第01集$https://primary.test/1.m3u8$$第01集$https://primary.test/backup.m3u8",
+                            vodPlayFrom = "m3u8\\$\\$\\$备用",
+                            vodPlayUrl = "第01集\\$https://primary.test/1.m3u8\\$\\$\\$第01集\\$https://primary.test/backup.m3u8",
                         ))
                     } else {
                         response()
@@ -380,8 +380,8 @@ class MovieRepositoryTest {
                 backup.baseUrls.single() to fakeApi { _, _, _, keyword, _, ids ->
                     when {
                         ids == "2" -> response(vod(id = 2, name = "测试电影").copy(
-                            vodPlayFrom = "m3u8$$超清",
-                            vodPlayUrl = "第01集$https://backup.test/1.m3u8$$第01集$https://backup.test/hd.m3u8",
+                            vodPlayFrom = "m3u8\\$\\$\\$超清",
+                            vodPlayUrl = "第01集\\$https://backup.test/1.m3u8\\$\\$\\$第01集\\$https://backup.test/hd.m3u8",
                         ))
                         keyword == "测试电影" -> response(vod(id = 2, name = "测试电影"))
                         else -> response()
