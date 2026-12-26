@@ -1,20 +1,27 @@
 package com.tvbox.app.data
 
+import android.os.Build
 import com.tvbox.app.domain.CustomVideoApiLine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import okhttp3.ConnectionSpec
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import okhttp3.Request
+import okhttp3.TlsVersion
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import org.conscrypt.Conscrypt
 import java.io.IOException
+import java.security.KeyStore
 import java.security.SecureRandom
 import java.security.cert.X509Certificate
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLHandshakeException
 import javax.net.ssl.TrustManager
+import javax.net.ssl.TrustManagerFactory
 import javax.net.ssl.X509TrustManager
 
 private const val MAX_TVBOX_CONFIG_BYTES = 2L * 1024L * 1024L
@@ -47,15 +54,45 @@ private fun normalizeTvBoxSiteApiUrl(rawUrl: String): String? {
     return "$withoutQuery/"
 }
 
-private val tvBoxConfigClient = OkHttpClient.Builder()
-    .connectTimeout(10, TimeUnit.SECONDS)
-    .readTimeout(15, TimeUnit.SECONDS)
-    .callTimeout(20, TimeUnit.SECONDS)
-    .followRedirects(true)
-    .build()
+private fun defaultSystemTrustManager(): X509TrustManager {
+    val factory = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
+    factory.init(null as KeyStore?)
+    return factory.trustManagers.filterIsInstance<X509TrustManager>().firstOrNull()
+        ?: throw IllegalStateException("系统未提供可用的 X509 证书验证器。")
+}
+
+private fun conscryptTlsContext(trustManager: X509TrustManager): SSLContext {
+    val context = SSLContext.getInstance("TLS", Conscrypt.newProvider())
+    context.init(null, arrayOf<TrustManager>(trustManager), SecureRandom())
+    return context
+}
+
+private fun tvBoxConfigClientBuilder(): OkHttpClient.Builder {
+    val builder = OkHttpClient.Builder()
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS)
+        .callTimeout(20, TimeUnit.SECONDS)
+        .followRedirects(true)
+
+    // Android 7.0/7.1 may have incomplete TLS provider support for modern HTTPS hosts.
+    // Use Conscrypt + TLS 1.2 + HTTP/1.1 only for this JSON-config client.
+    if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.N_MR1) {
+        val systemTrustManager = defaultSystemTrustManager()
+        val tls12 = ConnectionSpec.Builder(ConnectionSpec.MODERN_TLS)
+            .tlsVersions(TlsVersion.TLS_1_2)
+            .build()
+        builder
+            .sslSocketFactory(conscryptTlsContext(systemTrustManager).socketFactory, systemTrustManager)
+            .protocols(listOf(Protocol.HTTP_1_1))
+            .connectionSpecs(listOf(tls12, ConnectionSpec.CLEARTEXT))
+    }
+    return builder
+}
+
+private val tvBoxConfigClient: OkHttpClient by lazy { tvBoxConfigClientBuilder().build() }
 
 /**
- * Certificate-chain fallback is isolated to the exact JSON configuration request.
+ * Certificate-chain fallback is isolated to the JSON configuration request.
  * Hostname verification remains OkHttp's default, and redirects are disabled on the
  * fallback client so trust relaxation cannot spill over to another host.
  */
@@ -65,14 +102,20 @@ private fun buildTvBoxConfigFallbackClient(): OkHttpClient {
         override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) = Unit
         override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) = Unit
     }
-    val sslContext = SSLContext.getInstance("TLS")
-    sslContext.init(null, arrayOf<TrustManager>(trustAllChain), SecureRandom())
-    return tvBoxConfigClient.newBuilder()
-        .sslSocketFactory(sslContext.socketFactory, trustAllChain)
+    val builder = tvBoxConfigClient.newBuilder()
+        .sslSocketFactory(conscryptTlsContext(trustAllChain).socketFactory, trustAllChain)
         .followRedirects(false)
         .followSslRedirects(false)
         // Intentionally retain the default hostname verifier.
-        .build()
+    if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.N_MR1) {
+        val tls12 = ConnectionSpec.Builder(ConnectionSpec.MODERN_TLS)
+            .tlsVersions(TlsVersion.TLS_1_2)
+            .build()
+        builder
+            .protocols(listOf(Protocol.HTTP_1_1))
+            .connectionSpecs(listOf(tls12, ConnectionSpec.CLEARTEXT))
+    }
+    return builder.build()
 }
 
 /** Imports TVBox JSON sites that use the standard MacCMS/Vod API (type=1). */
@@ -95,7 +138,7 @@ internal suspend fun fetchTvBoxJsonApiLines(configUrl: String): List<CustomVideo
         } catch (error: SSLHandshakeException) {
             android.util.Log.w(
                 "TvBoxJsonConfig",
-                "strict_tls_failed; retrying only the JSON config request with certificate-chain checks disabled",
+                "strict_tls_handshake_failed; retrying only this JSON config request with Conscrypt and certificate-chain fallback",
                 error,
             )
             buildTvBoxConfigFallbackClient().newCall(request).execute()
@@ -107,7 +150,7 @@ internal suspend fun fetchTvBoxJsonApiLines(configUrl: String): List<CustomVideo
             if (source.request(MAX_TVBOX_CONFIG_BYTES + 1)) {
                 throw IOException("配置文件超过 2 MB，已停止导入。")
             }
-            val raw = source.readUtf8().trimStart('\uFEFF')
+            val raw = source.readUtf8().trimStart('\\uFEFF')
             val root = runCatching {
                 tvBoxConfigJson.decodeFromString<TvBoxJsonRoot>(raw)
             }.getOrElse {
