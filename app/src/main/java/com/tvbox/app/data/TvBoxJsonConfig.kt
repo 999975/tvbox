@@ -150,7 +150,7 @@ internal suspend fun fetchTvBoxJsonApiLines(configUrl: String): List<CustomVideo
             if (source.request(MAX_TVBOX_CONFIG_BYTES + 1)) {
                 throw IOException("配置文件超过 2 MB，已停止导入。")
             }
-            val raw = source.readUtf8().trimStart('\\uFEFF')
+            val raw = source.readUtf8().trimStart('\uFEFF')
             val root = runCatching {
                 tvBoxConfigJson.decodeFromString<TvBoxJsonRoot>(raw)
             }.getOrElse {
