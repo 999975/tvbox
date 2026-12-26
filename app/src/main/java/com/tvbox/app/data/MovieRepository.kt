@@ -327,14 +327,14 @@ class DefaultMovieRepository(
             loadPrimaryDetail(apiLineId = apiLineId, id = id)
         } ?: return@channelFlow
         val lines = prioritizedLines(apiLineId)
-        val primarySource = primary.toLinePlaySource()
+        val primarySources = primary.toLinePlaySources()
         val sourceMutex = Mutex()
-        val matchedSources = mutableMapOf<String, PlaySource>()
+        val matchedSources = mutableMapOf<String, List<PlaySource>>()
         var completedSources = 1
 
         trySend(
             MovieDetailUpdate(
-                movie = primary.copy(playSources = listOfNotNull(primarySource)),
+                movie = primary.copy(playSources = primarySources),
                 completedSources = completedSources,
                 totalSources = lines.size,
             ),
@@ -351,7 +351,7 @@ class DefaultMovieRepository(
                         val matched = try {
                             semaphore.withPermit {
                                 val response = withTimeoutOrNull(DETAIL_SOURCE_TIMEOUT_MS) {
-                                    Result.success(findSameMovie(line, primary.name)?.toLinePlaySource())
+                                    Result.success(findSameMovie(line, primary)?.toLinePlaySources().orEmpty())
                                 }
                                 if (response == null) {
                                     completedNormally = false
@@ -372,12 +372,12 @@ class DefaultMovieRepository(
 
                         sourceMutex.withLock {
                             completedSources += 1
-                            matched?.let { matchedSources[line.id] = it }
+                            matched?.takeIf { it.isNotEmpty() }?.let { matchedSources[line.id] = it }
                             val sources = buildList {
-                                primarySource?.let(::add)
+                                addAll(primarySources)
                                 lines
                                     .filterNot { it.id == primary.apiLineId }
-                                    .mapNotNull { matchedSources[it.id] }
+                                    .flatMap { matchedSources[it.id].orEmpty() }
                                     .forEach(::add)
                             }
                             trySend(
@@ -438,39 +438,51 @@ class DefaultMovieRepository(
             null
         }
 
-    private suspend fun findSameMovie(line: ApiLine, movieName: String): Movie? {
-        val normalizedName = normalizeTitle(movieName)
+    private suspend fun findSameMovie(line: ApiLine, reference: Movie): Movie? {
+        val normalizedName = normalizeTitle(reference.name)
+        if (normalizedName.isBlank()) return null
+        val referenceYear = reference.year.trim().take(4).toIntOrNull()
         val candidates = withFallback(line) { api ->
-            api.getVod(action = "videolist", page = 1, keyword = movieName)
+            api.getVod(action = "videolist", page = 1, keyword = reference.name)
                 .list
                 .mapNotNull { it.toDomainOrNull(line) }
         }
-        val matched = candidates.firstOrNull { normalizeTitle(it.name) == normalizedName }
-            ?: candidates.firstOrNull { candidate ->
-                val normalizedCandidate = normalizeTitle(candidate.name)
-                normalizedCandidate.isNotBlank() &&
-                    (normalizedCandidate.contains(normalizedName) || normalizedName.contains(normalizedCandidate))
-            }
-            ?: return null
+        fun hasCompatibleYear(candidate: Movie): Boolean {
+            val candidateYear = candidate.year.trim().take(4).toIntOrNull()
+            return referenceYear == null || candidateYear == null || referenceYear == candidateYear
+        }
+        val matched = candidates.firstOrNull {
+            normalizeTitle(it.name) == normalizedName && hasCompatibleYear(it)
+        } ?: candidates.firstOrNull { candidate ->
+            val normalizedCandidate = normalizeTitle(candidate.name)
+            normalizedCandidate.isNotBlank() && hasCompatibleYear(candidate) &&
+                (normalizedCandidate.contains(normalizedName) || normalizedName.contains(normalizedCandidate))
+        } ?: return null
 
         return withFallback(line) { api ->
             api.getVod(action = "videolist", ids = matched.id.toString())
                 .list
                 .firstOrNull()
                 ?.toDomainOrNull(line)
+                ?.takeIf { normalizeTitle(it.name) == normalizedName && hasCompatibleYear(it) }
         }
     }
 
-    private fun Movie.toLinePlaySource(): PlaySource? {
-        val selected = playSources.getOrNull(preferredSourceIndex()) ?: return null
-        if (selected.episodes.isEmpty()) return null
-        return selected.copy(
-            name = apiLineName,
-            lineId = apiLineId,
-            lineName = apiLineName,
-            sourceName = selected.name,
-        )
-    }
+    private fun Movie.toLinePlaySources(): List<PlaySource> =
+        playSources
+            .filter { it.episodes.isNotEmpty() }
+            .map { source ->
+                source.copy(
+                    name = "$apiLineName · ${source.name}",
+                    lineId = apiLineId,
+                    lineName = apiLineName,
+                    sourceName = source.name,
+                    movieId = id,
+                )
+            }
+            .distinctBy { source ->
+                source.lineId + ":" + source.sourceName + ":" + source.episodes.firstOrNull()?.url.orEmpty()
+            }
 
     private fun normalizeTitle(title: String): String {
         return title
