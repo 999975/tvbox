@@ -49,4 +49,4 @@ jobs:
       - name: Run unit tests
         run: bash ./gradlew testDebugUnitTest --no-daemon --console=plain
 
-# Trigger a build for the current feature branch after scoped JSON TLS changes.
+# Trigger build after JSON TLS BOM escape fix.
