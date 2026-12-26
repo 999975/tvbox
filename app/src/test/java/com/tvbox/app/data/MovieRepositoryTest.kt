@@ -369,14 +369,20 @@ class MovieRepositoryTest {
             apiByBaseUrl = mapOf(
                 primary.baseUrls.single() to fakeApi { _, _, _, _, _, ids ->
                     if (ids == "1") {
-                        response(vod(id = 1, name = "测试电影", sourceName = "m3u8", episodeUrl = "https://primary.test/1.m3u8"))
+                        response(vod(id = 1, name = "测试电影").copy(
+                            vodPlayFrom = "m3u8$$备用",
+                            vodPlayUrl = "第01集$https://primary.test/1.m3u8$$第01集$https://primary.test/backup.m3u8",
+                        ))
                     } else {
                         response()
                     }
                 },
                 backup.baseUrls.single() to fakeApi { _, _, _, keyword, _, ids ->
                     when {
-                        ids == "2" -> response(vod(id = 2, name = "测试电影", sourceName = "m3u8", episodeUrl = "https://backup.test/1.m3u8"))
+                        ids == "2" -> response(vod(id = 2, name = "测试电影").copy(
+                            vodPlayFrom = "m3u8$$超清",
+                            vodPlayUrl = "第01集$https://backup.test/1.m3u8$$第01集$https://backup.test/hd.m3u8",
+                        ))
                         keyword == "测试电影" -> response(vod(id = 2, name = "测试电影"))
                         else -> response()
                     }
@@ -393,10 +399,17 @@ class MovieRepositoryTest {
 
         val updates = repository.getDetailProgressively("primary", id = 1).toList()
 
-        assertEquals(1, updates.first().movie.playSources.size)
+        assertEquals(2, updates.first().movie.playSources.size)
         assertEquals(1, updates.first().completedSources)
         assertEquals(3, updates.last().completedSources)
-        assertEquals(listOf("primary", "backup", "extra"), updates.last().movie.playSources.map { it.lineId })
+        assertEquals(
+            listOf("primary", "primary", "backup", "backup", "extra"),
+            updates.last().movie.playSources.map { it.lineId },
+        )
+        assertEquals(
+            listOf("primary · m3u8", "primary · 备用", "backup · m3u8", "backup · 超清", "extra · m3u8"),
+            updates.last().movie.playSources.map { it.name },
+        )
     }
 
     @Test
